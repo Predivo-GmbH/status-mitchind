@@ -1,7 +1,7 @@
 url: https://skuxvafzccztuxcinhvz.supabase.co/auth/v1/health
-status: up
-code: 200
-responseTime: 880
-lastUpdated: 2026-11-29T23:07:33.785Z
+status: down
+code: 503
+responseTime: 3726
+lastUpdated: 2026-11-30T03:33:40.632Z
 startTime: 2026-10-30T18:36:27.846Z
 generator: Upptime <https://github.com/upptime/upptime>
