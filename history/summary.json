@@ -33,20 +33,20 @@
     "url": "https://skuxvafzccztuxcinhvz.supabase.co/auth/v1/health",
     "icon": "https://icons.duckduckgo.com/ip3/skuxvafzccztuxcinhvz.supabase.co.ico",
     "slug": "signin",
-    "status": "down",
-    "uptime": "99.98%",
-    "uptimeDay": "100.00%",
-    "uptimeWeek": "100.00%",
-    "uptimeMonth": "99.98%",
-    "uptimeYear": "99.98%",
-    "time": 921,
-    "timeDay": 2303,
-    "timeWeek": 1166,
-    "timeMonth": 921,
-    "timeYear": 921,
+    "status": "up",
+    "uptime": "99.96%",
+    "uptimeDay": "99.35%",
+    "uptimeWeek": "99.91%",
+    "uptimeMonth": "99.96%",
+    "uptimeYear": "99.96%",
+    "time": 913,
+    "timeDay": 1749,
+    "timeWeek": 1108,
+    "timeMonth": 913,
+    "timeYear": 913,
     "dailyMinutesDown": {
       "2026-11-19": 8,
-      "2026-11-30": 0
+      "2026-11-30": 9
     }
   }
 ]
