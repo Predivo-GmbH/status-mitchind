@@ -4,5 +4,13 @@
   "components": {
     "website": "2schq4zxgkzj",
     "signin": "2z89l2gbwb5z"
+  },
+  "content_checks": {
+    "website": [
+      200
+    ],
+    "signin": [
+      200
+    ]
   }
 }
