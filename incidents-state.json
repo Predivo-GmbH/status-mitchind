@@ -1,19 +1,19 @@
 {
   "website": {
-    "down": 2,
-    "up": 0,
-    "component": "major_outage",
+    "down": 0,
+    "up": 1,
+    "component": "operational",
     "incident": {
       "id": "4l8xnv1bqsdz",
-      "status": "investigating",
+      "status": "monitoring",
       "kind": "down",
-      "lastPostAt": "2026-12-16T12:30:52.126Z"
+      "lastPostAt": "2026-12-16T12:31:29.460Z"
     },
     "lastResolved": null
   },
   "signin": {
     "down": 0,
-    "up": 2694,
+    "up": 2695,
     "component": "operational",
     "incident": null,
     "lastResolved": {
