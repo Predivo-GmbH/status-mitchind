@@ -24,7 +24,7 @@ export const STAGES = {
 const REVIEW_WINDOW_H = 48
 
 /** Pure: which incident to post to, and whether this stage may post now. */
-export function target(stage, slugState, verdict, now) {
+export function target(stage, slugState, verdict, now, incidentId) {
   const rule = STAGES[stage]
   if (!rule) return { error: `unknown stage "${stage}" (allowed: ${Object.keys(STAGES).join(', ')})` }
   if (rule.needs === 'open') {
@@ -32,6 +32,8 @@ export function target(stage, slugState, verdict, now) {
     if (rule.needsUp && verdict !== 'up') return { error: `"monitoring" needs the check to pass; it is "${verdict}"` }
     return { id: slugState.incident.id }
   }
+  // A review may name its incident: a second outage can close before the first one has its review.
+  if (incidentId) return /^[a-z0-9]{12}$/.test(incidentId) ? { id: incidentId } : { error: `"${incidentId}" is not a Statuspage incident id` }
   const last = slugState?.lastResolved
   if (!last?.id) return { error: 'no closed incident to review' }
   if ((new Date(now) - new Date(last.at)) / 3600000 > REVIEW_WINDOW_H) return { error: `the last incident closed more than ${REVIEW_WINDOW_H} h ago` }
@@ -41,15 +43,36 @@ export function target(stage, slugState, verdict, now) {
 /** Pure: the text for this stage, checked. */
 export function textFor(stage, slug, de, en, verdict) {
   let t = stage === 'healing' && !de && !en ? TEMPLATES.healing(slug) : { de: de || '', en: en || '' }
-  if (stage === 'review') t = { de: `Rückblick: ${t.de}`, en: `Review: ${t.en}` }
+  // The label is added once: the first real reviews read "Rückblick: Rückblick: ..." because the AI had
+  // already written it (incidents of 11 and 24 Nov 2026).
+  if (stage === 'review') t = { de: `Rückblick: ${t.de.replace(/^\s*Rückblick:\s*/i, '')}`, en: `Review: ${t.en.replace(/^\s*(Review|Look back):\s*/i, '')}` }
   const v = guard(t, { probeUp: verdict === 'up' || stage === 'review' })
   return v.ok ? { body: compose(t) } : { error: `the guard refused this text: ${v.reasons.join('; ')}` }
 }
 
-async function post(id, stage, body) {
+/**
+ * Pure: the Statuspage requests one post makes.
+ *
+ * THE REVIEW IS A POSTMORTEM, NOT AN UPDATE (2026-11-11). Statuspage refuses any new update on an
+ * incident that is already resolved: the first real review (incident 2wd113571flc, run 42999335161)
+ * failed with HTTP 422 "Incident cannot be updated once set to resolved". Its place for a look back on
+ * a closed incident is the incident's postmortem: write the draft, then publish it. Subscribers are
+ * not notified, the same rule as every other post from this door.
+ */
+export function requestsFor(stage, id, body) {
+  if (stage === 'review') {
+    return [
+      ['PUT', `/incidents/${id}/postmortem`, { postmortem: { body_draft: body } }],
+      ['PUT', `/incidents/${id}/postmortem/publish`, { postmortem: { notify_subscribers: false, notify_twitter: false } }],
+    ]
+  }
   const patch = { body, deliver_notifications: false }
   if (STAGES[stage].status) patch.status = STAGES[stage].status
-  await sp('PATCH', `/incidents/${id}`, { incident: patch })
+  return [['PATCH', `/incidents/${id}`, { incident: patch }]]
+}
+
+async function post(id, stage, body) {
+  for (const [method, path, payload] of requestsFor(stage, id, body)) await sp(method, path, payload)
 }
 
 async function main() {
@@ -57,7 +80,7 @@ async function main() {
   if (!cfg.components[slug]) throw new Error(`unknown service "${slug}" (known: ${Object.keys(cfg.components).join(', ')})`)
   const verdict = verdicts()[slug]
   const { state } = await loadState()
-  const tgt = target(stage, state[slug], verdict, new Date().toISOString())
+  const tgt = target(stage, state[slug], verdict, new Date().toISOString(), stage === 'review' ? process.env.INCIDENT : '')
   if (tgt.error) { console.error(`::error::not posted: ${tgt.error}`); process.exit(1) }
   const txt = textFor(stage, slug, process.env.TEXT_DE, process.env.TEXT_EN, verdict)
   if (txt.error) { console.error(`::error::not posted: ${txt.error}`); process.exit(1) }
@@ -91,6 +114,11 @@ async function drill() {
     await sp('PATCH', `/incidents/${id}`, { incident: { status: 'resolved', body: compose(TEMPLATES.resolved('website')), deliver_notifications: false } })
     const done = await sp('GET', `/incidents/${id}`)
     console.log(`DRILL incident ${id}: ${done.status}; updates: ${(done.incident_updates || []).map((u) => u.status).reverse().join(' > ')}`)
+    // The review of a closed incident goes in as its postmortem (Statuspage refuses updates once resolved).
+    const review = textFor('review', 'website', 'Ein fehlerhaftes Update war die Ursache. Neue Versionen werden jetzt vorher automatisch geprüft.', 'A faulty update was the cause. New versions are now checked automatically before release.', 'up')
+    if (review.error) throw new Error(`drill review: ${review.error}`)
+    await post(id, 'review', review.body)
+    console.log('DRILL review: published as the postmortem')
   } finally {
     await sp('DELETE', `/incidents/${id}`)
     console.log(`DRILL incident ${id} deleted`)

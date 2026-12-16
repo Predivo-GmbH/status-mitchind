@@ -1,7 +1,7 @@
 // The one door for AI-written and repair updates (layers B and C), offline. Run: node --test test/*.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert'
-import { target, textFor } from '../scripts/post-update.mjs'
+import { target, textFor, requestsFor } from '../scripts/post-update.mjs'
 
 const NOW = '2026-01-02T12:00:00.000Z'
 const open = { incident: { id: 'inc1', status: 'investigating' } }
@@ -39,4 +39,23 @@ test('a bad AI text is refused and never posted', () => {
   const bad = textFor('update', 'website', 'Die Website ist wegen Metanet in 10 Minuten wieder da.', 'Fixed by redeploying deploy.yml.', 'down')
   assert.ok(bad.error && /refused/.test(bad.error))
   assert.equal(bad.body, undefined)
+})
+
+test('a review is published as the postmortem of the closed incident, never as an update (Statuspage refuses those, HTTP 422)', () => {
+  const r = requestsFor('review', 'inc0', 'Rückblick: x\n\nReview: y')
+  assert.deepEqual(r.map(([m, p]) => m + ' ' + p), ['PUT /incidents/inc0/postmortem', 'PUT /incidents/inc0/postmortem/publish'])
+  assert.equal(r[1][2].postmortem.notify_subscribers, false, 'no email from this door')
+  assert.ok(!r.some(([m]) => m === 'PATCH'), 'a resolved incident is never patched')
+})
+test('an update on an open incident stays a PATCH with no email', () => {
+  const [[m, p, b]] = requestsFor('identified', 'inc1', 'text')
+  assert.equal(m + ' ' + p, 'PATCH /incidents/inc1')
+  assert.equal(b.incident.deliver_notifications, false)
+})
+test('a review can name an older closed incident by id', () => {
+  const now = new Date().toISOString()
+  const st = { lastResolved: { id: '4l8xnv1bqsdz', at: now } }
+  assert.equal(target('review', st, 'up', now).id, '4l8xnv1bqsdz')
+  assert.equal(target('review', st, 'up', now, 'xg7wbff7hd7p').id, 'xg7wbff7hd7p')
+  assert.ok(target('review', st, 'up', now, 'bad id').error)
 })
