@@ -51,7 +51,6 @@ jobs:
         if: ${{ !inputs.drill }}
         env:
           END: ${{ steps.check.outputs.end }}
-          SHA: ${{ steps.check.outputs.sha }}
         run: |
           git fetch -q origin master
           rev=$(git rev-list -1 --first-parent --before="$END" FETCH_HEAD)
@@ -65,10 +64,6 @@ jobs:
           git checkout --no-overlay "$rev" -- history
           # which probes existed at that check, kept apart so the offline tests still read master's configuration
           git show "$rev:.upptimerc.yml" > "$RUNNER_TEMP/upptimerc-at-check.yml"
-          # and as the check's own run checked it out: a probe restored while it ran was not checked by it
-          test -n "$SHA"
-          git cat-file -e "$SHA^{commit}" 2>/dev/null || git fetch -q --depth=1 origin "$SHA"
-          git show "$SHA:.upptimerc.yml" > "$RUNNER_TEMP/upptimerc-at-start.yml"
       # the rules and the guard are tested before every run: an untested change never reaches the page
       - name: Rules and guard (offline tests)
         run: node --test test/*.test.mjs
@@ -78,5 +73,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CHECK_AT: ${{ steps.check.outputs.at }}
           CHECK_RC: ${{ runner.temp }}/upptimerc-at-check.yml
-          CHECK_RC_START: ${{ runner.temp }}/upptimerc-at-start.yml
         run: node scripts/incident-sync.mjs ${{ inputs.drill && '--drill' || '' }}

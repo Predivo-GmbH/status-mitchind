@@ -68,15 +68,12 @@ export function decide(state, verdicts, now, opts = {}) {
     // A CHECK READ AGAIN IS QUIET (17.12.2026, review of the mitchind port). It must not undo an update made after
     // it (an incident moved to monitoring, given a new status or resolved by hand), and must not end a content hold
     // or a reopen window on the clock alone. So it opens, reopens, relapses, recovers and recolours nothing; only
-    // "still working on it" is posted. The one exception is a retry: when a public action on this service failed,
-    // undoAction() marks the record, and the same check is then judged in full again, timed as the failed attempt.
-    // The mark holds only for that check and only while nobody changed the incident since (a resolution by hand
-    // in between is respected). Quiet reads also neither start nor end a content hold.
-    const retry = s.retry
-    delete s.retry
-    const valid = !!retry && retry.check === opts.check && retry.incident === incidentKey(s.incident, retry.reopen && s.lastResolved)
-    const quiet = !!opts.check && !counts && !valid
-    const at = (valid && retry.at) || now
+    // "still working on it" is posted. Quiet reads also neither start nor end a content hold.
+    // NO RETRY ON THE SAME CHECK (17.12.2026, after seven review rounds): when a public action fails, undoAction()
+    // keeps the checks as counted and the incident as it was, and the NEXT FRESH check acts (Uptime CI checks every
+    // few minutes, also while a service is down). Retrying on the same check needed a mark that every review round
+    // found a new way to make stale (an incident changed by hand, a postmortem, a reopen that went through).
+    const quiet = !!opts.check && !counts
 
     // what the service should show: red only after OPEN_AFTER failures, green on the first good check
     let wantComponent = s.component
@@ -96,7 +93,7 @@ export function decide(state, verdicts, now, opts = {}) {
     if (!failing && s.held && !quiet) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
 
     if (failing && s.down >= OPEN_AFTER) {
-      const recent = !inc && s.lastResolved && minutes(at, s.lastResolved.at) < REOPEN_WINDOW_MIN
+      const recent = !inc && s.lastResolved && minutes(now, s.lastResolved.at) < REOPEN_WINDOW_MIN
       if (quiet && (!inc || inc.status === 'monitoring')) {
         // a check read again: nothing new starts, see above
       } else if (!inc) {
@@ -137,18 +134,12 @@ export function decide(state, verdicts, now, opts = {}) {
 }
 
 /**
- * Pure: what is kept for a service whose public action failed: the incident as it was, so the action is
- * tried again, and the checks as counted, so the retry needs no further check. `retry` lets the next read of the
- * same check act in full, timed as the first failed attempt (now), so a reopen does not turn into a new incident.
+ * Pure: what is kept for a service whose public action failed: the incident as it was, so the next fresh check
+ * tries the action again, and the checks as counted, so this check is not counted a second time.
  */
-export function undoAction(before, after, now) {
+export function undoAction(before, after) {
   if (!before) return undefined
-  // a failed reopen targets before.lastResolved; a plain open does not depend on any old resolution
-  const reopen = !before.incident && !!after.incident?.id
-  const incident = incidentKey(before.incident, reopen && before.lastResolved)
-  const same = before.retry && before.retry.check === after.check && before.retry.incident === incident
-  const retry = same ? before.retry : { at: now, check: after.check, incident, ...(reopen && { reopen: true }) }
-  return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry }
+  return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }) }
 }
 
 /** Pure: the time of a Statuspage incident's latest update as ISO UTC, or '' when it has none */
@@ -157,25 +148,3 @@ export function latestPost(inc) {
   return t ? new Date(t).toISOString() : ''
 }
 
-/**
- * Pure: may a failed reopen still be retried? Only while the incident it would reopen is still resolved
- * on Statuspage and nobody resolved it again or posted on it since the failed attempt (retry.at). `inc` is
- * Statuspage's incident, or null when it could not be read.
- */
-export function reopenRetryHolds(retry, inc) {
-  if (!retry || !inc || (inc.status !== 'resolved' && inc.status !== 'postmortem')) return false
-  // a postmortem is published apart from the incident updates, so its own times count as a touch too
-  const touched = [inc.resolved_at, inc.postmortem_published_at, inc.postmortem_body_last_updated_at,
-    ...(inc.incident_updates || []).map((u) => u.created_at)].map((t) => Date.parse(t) || 0)
-  return Math.max(0, ...touched) <= Date.parse(retry.at)
-}
-
-/**
- * which incident, in which state: a retry is void once this changed (reconciled with Statuspage). An update posted
- * by hand moves lastPostAt even when the status stays. With no open incident, a failed reopen is keyed on the
- * resolution it reopens, so a resolution recorded since voids it too.
- */
-function incidentKey(inc, resolved) {
-  if (inc) return `${inc.id}:${inc.status}:${inc.lastPostAt}`
-  return resolved ? `r:${resolved.id}:${resolved.at}` : null
-}

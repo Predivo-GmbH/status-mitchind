@@ -1,8 +1,8 @@
-// 17.12.2026, review of the port of status-predivo#100: a check read again is quiet unless a public action on it
-// failed, and a sync pinned to one check reads that check's own verdict.
+// 17.12.2026, review of the port of status-predivo#100: a check read again is quiet (a failed public action waits
+// for the next fresh check), and a sync pinned to one check reads that check's own verdict.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, undoAction, reopenRetryHolds, latestPost, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
+import { decide, undoAction, latestPost, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
 import { verdicts, probeSlugs } from '../scripts/lib/io.mjs'
 
 const T = (m) => new Date(Date.parse('2026-12-17T07:00:00Z') + m * 60000).toISOString()
@@ -17,29 +17,11 @@ test('a check read again does not reopen an incident resolved after it, inside o
   assert.deepEqual(types(decide(resolvedAt(10), { email: 'down' }, T(25), { check: 6 })), ['reopen'])
 })
 
-test('a failed reopen retried after the window closes is still a reopen', () => {
-  const before = resolvedAt(0)
-  const tried = decide(before, { email: 'down' }, T(REOPEN_WINDOW_MIN - 1), { check: 6 })
-  assert.deepEqual(types(tried), ['reopen'])
-  const kept = { email: undoAction(before.email, tried.state.email, T(REOPEN_WINDOW_MIN - 1)) }
-  assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 1), { check: 6 })), ['reopen'])
-})
-
 test('a fresh check after a failed reopen is timed by itself, so past the window it opens a new incident', () => {
   const before = resolvedAt(0)
   const tried = decide(before, { email: 'down' }, T(REOPEN_WINDOW_MIN - 1), { check: 6 })
-  const kept = { email: undoAction(before.email, tried.state.email, T(REOPEN_WINDOW_MIN - 1)) }
+  const kept = { email: undoAction(before.email, tried.state.email) }
   assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 5), { check: 7 })), ['open'])
-})
-
-test('a retry is void once the incident was changed by hand, e.g. resolved after a failed update', () => {
-  const before = { email: { down: 3, up: 0, component: 'major_outage', incident: { id: 'x', status: 'investigating', kind: 'down', lastPostAt: T(0) }, lastResolved: null, check: 5 } }
-  const tried = decide(before, { email: 'down' }, T(70), { check: 5 })
-  assert.deepEqual(types(tried), ['still'])
-  const kept = { email: undoAction(before.email, tried.state.email, T(70)) }
-  kept.email.incident = null // reconciled: resolved by hand on Statuspage
-  kept.email.lastResolved = { id: 'x', at: T(75) }
-  assert.deepEqual(decide(kept, { email: 'down' }, T(80), { check: 5 }).actions, [])
 })
 
 test('a check read again neither starts nor ends a content hold', () => {
@@ -73,14 +55,31 @@ test('a content hold does not end on a check read again, only on a fresh one', (
   assert.deepEqual(types(decide(again.state, { email: 'down' }, later, { check: 6, content: { email: true } })), ['open'])
 })
 
-test('a failed open is retried on the same check, also after a hard failure ended a hold', () => {
-  const before = { email: { down: 1, up: 0, component: 'operational', incident: null, lastResolved: null, held: { since: T(0) }, check: 5 } }
-  const tried = decide(before, { email: 'down' }, T(10), { check: 6 })
-  assert.deepEqual(types(tried), ['open'])
-  const kept = { email: undoAction(before.email, tried.state.email, T(10)) }
-  assert.deepEqual(types(decide(kept, { email: 'down' }, T(11), { check: 6 })), ['open'])
-  // without a failed action, the same check stays quiet
-  assert.deepEqual(types(decide(tried.state, { email: 'down' }, T(11), { check: 6 })), [])
+test('NO RETRY ON THE SAME CHECK: after a failed open, reopen, update or resolve the same check is quiet, the next acts', () => {
+  const cases = [
+    // a failed open, also after a hard failure ended a content hold
+    [{ down: 1, up: 0, component: 'operational', incident: null, lastResolved: null, held: { since: T(0) }, check: 5 }, 'down', 'open'],
+    // a failed reopen inside the window
+    [{ down: 1, up: 0, component: 'operational', incident: null, lastResolved: { id: 'x', at: T(0) }, check: 5 }, 'down', 'reopen'],
+    // a failed resolve
+    [{ down: 0, up: 2, component: 'operational', incident: { id: 'x', status: 'monitoring', kind: 'down', lastPostAt: T(5) }, lastResolved: null, check: 5 }, 'up', 'resolve'],
+    // a failed move to monitoring
+    [{ down: 3, up: 0, component: 'major_outage', incident: { id: 'x', status: 'investigating', kind: 'down', lastPostAt: T(5) }, lastResolved: null, check: 5 }, 'up', 'monitoring'],
+  ]
+  for (const [record, verdict, type] of cases) {
+    const before = { email: record }
+    const tried = decide(before, { email: verdict }, T(10), { check: 6 })
+    assert.deepEqual(types(tried), [type])
+    const kept = { email: undoAction(before.email, tried.state.email) }
+    assert.equal(kept.email.retry, undefined)
+    assert.deepEqual(kept.email.incident, record.incident) // the incident as it was
+    assert.deepEqual(types(decide(structuredClone(kept), { email: verdict }, T(11), { check: 6 })), [], `${type}: the same check is quiet`)
+    assert.deepEqual(types(decide(kept, { email: verdict }, T(15), { check: 7 })), type === 'monitoring' ? ['monitoring'] : [type], `${type}: the next check acts`)
+  }
+  // without a failed action, the same check stays quiet too
+  const s = { email: { down: 1, up: 0, component: 'operational', incident: null, lastResolved: null, check: 5 } }
+  const opened = decide(s, { email: 'down' }, T(10), { check: 6 })
+  assert.deepEqual(types(decide(opened.state, { email: 'down' }, T(11), { check: 6 })), [])
 })
 
 test('a pinned sync reads the verdict each check wrote, not a summary that lags behind it', () => {
@@ -98,40 +97,6 @@ test('a pinned sync reads the verdict each check wrote, not a summary that lags 
 })
 
 // ---- round 4 of the port's review (17.12.2026) ----------------------------------------------------------------
-
-test('R4-1 a retry is void once someone posted on the incident by hand, even with the status unchanged', () => {
-  const before = { email: { down: 0, up: 2, component: 'operational', incident: { id: 'x', status: 'monitoring', kind: 'down', lastPostAt: T(10) }, lastResolved: null, check: 5 } }
-  const tried = decide(before, { email: 'up' }, T(20), { check: 6 })
-  assert.deepEqual(types(tried), ['resolve'])
-  const kept = { email: undoAction(before.email, tried.state.email, T(20)) }
-  // nobody touched it: the same check resolves again
-  assert.deepEqual(types(decide(structuredClone(kept), { email: 'up' }, T(21), { check: 6 })), ['resolve'])
-  // a monitoring update posted by hand since (reconciled: lastPostAt moves, the status stays)
-  kept.email.incident.lastPostAt = T(20.5)
-  assert.deepEqual(decide(kept, { email: 'up' }, T(21), { check: 6 }).actions, [])
-})
-
-test('R4-2 a failed reopen is keyed on the resolution it reopens; a new resolution voids it', () => {
-  const before = resolvedAt(0)
-  const tried = decide(before, { email: 'down' }, T(5), { check: 6 })
-  assert.deepEqual(types(tried), ['reopen'])
-  const kept = { email: undoAction(before.email, tried.state.email, T(5)) }
-  assert.ok(kept.email.retry.incident, 'the retry names the resolution')
-  assert.deepEqual(types(decide(structuredClone(kept), { email: 'down' }, T(6), { check: 6 })), ['reopen'])
-  // reopened and resolved again by hand in between: reconciled into a new resolution
-  kept.email.lastResolved = { id: 'x', at: T(5.5) }
-  assert.deepEqual(decide(kept, { email: 'down' }, T(6), { check: 6 }).actions, [])
-})
-
-test('R4-2 a reopen is retried only while Statuspage still shows the incident resolved and untouched since', () => {
-  const retry = { at: T(5), check: 6, incident: 'r:x:' + T(0) }
-  const resolved = { status: 'resolved', resolved_at: T(0), incident_updates: [{ created_at: T(0) }] }
-  assert.equal(reopenRetryHolds(retry, resolved), true)
-  assert.equal(reopenRetryHolds(retry, { ...resolved, status: 'investigating' }), false)
-  assert.equal(reopenRetryHolds(retry, { ...resolved, resolved_at: T(5.5) }), false)
-  assert.equal(reopenRetryHolds(retry, { ...resolved, incident_updates: [{ created_at: T(6) }] }), false)
-  assert.equal(reopenRetryHolds(retry, null), false)
-})
 
 test('R4-3 a pinned sync counts only probes that .upptimerc.yml still lists', () => {
   const components = { website: 'c1', signin: 'c2' }
@@ -162,19 +127,6 @@ test('R5-1 a probe counts only when .upptimerc.yml lists it now and at the pinne
   assert.throws(() => verdicts({ own: true, components, read, pinned: 'gone.yml' }), /gone.yml is missing/)
 })
 
-test('R5-2 a failed plain open is retried whatever happened to an old resolution', () => {
-  const before = resolvedAt(0)
-  const tried = decide(before, { email: 'down' }, T(REOPEN_WINDOW_MIN + 30), { check: 6 })
-  assert.deepEqual(types(tried), ['open'])
-  const kept = { email: undoAction(before.email, tried.state.email, T(REOPEN_WINDOW_MIN + 30)) }
-  assert.equal(kept.email.retry.reopen, undefined)
-  assert.equal(kept.email.retry.incident, null) // keyed on no old resolution, so the sync reads none
-  assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 32), { check: 6 })), ['open'])
-  // a failed reopen is marked as one
-  const reopened = decide(before, { email: 'down' }, T(5), { check: 6 })
-  assert.equal(undoAction(before.email, reopened.state.email, T(5)).retry.reopen, true)
-})
-
 test('R5-3 a colour change after a long silence rides on the "still working on it" post', () => {
   const s = { email: { down: 3, up: 0, component: 'degraded_performance', incident: { id: 'x', status: 'investigating', kind: 'degraded', lastPostAt: T(0) }, lastResolved: null, check: 5 } }
   const r = decide(s, { email: 'down' }, T(70), { check: 6 })
@@ -188,26 +140,9 @@ test('R5-4 a sites list that starts at column 0 is read too', () => {
 
 // ---- round 6 of the port's review (17.12.2026) ----------------------------------------------------------------
 
-test('R6-1 a probe counts only when every pinned configuration lists it, including the one its run checked out', () => {
-  const components = { website: 'c1', signin: 'c2' }
-  const both = 'sites:\n  - name: Website\n    slug: website\n  - name: Sign-in\n    slug: signin\n'
-  const files = { '.upptimerc.yml': both, 'end.yml': both, 'start.yml': 'sites:\n  - name: Website\n    slug: website\n', 'history/website.yml': 'status: up\n', 'history/signin.yml': 'status: down\n' }
-  const read = (f) => files[f] ?? null
-  assert.deepEqual(verdicts({ own: true, components, read, pinned: ['end.yml', 'start.yml'] }), { website: 'up' })
-  assert.deepEqual(verdicts({ own: true, components, read, pinned: ['end.yml', undefined] }), { website: 'up', signin: 'down' })
-})
-
 test('R6-2 a site entry whose "-" stands alone on its line is read', () => {
   assert.deepEqual([...probeSlugs('sites:\n  -\n    name: Website\n    slug: website\n  -\n    name: Sign-in\n    slug: signin\n')], ['website', 'signin'])
   assert.deepEqual([...probeSlugs('sites:\n-\n  name: Website\n  slug: website\n')], ['website'])
-})
-
-test('R6-3 a postmortem published after a failed reopen voids its retry', () => {
-  const retry = { at: T(5), check: 6, incident: 'r:x:' + T(0), reopen: true }
-  const pm = { status: 'postmortem', resolved_at: T(0), incident_updates: [{ created_at: T(0) }], postmortem_published_at: T(4) }
-  assert.equal(reopenRetryHolds(retry, pm), true)
-  assert.equal(reopenRetryHolds(retry, { ...pm, postmortem_published_at: T(6) }), false)
-  assert.equal(reopenRetryHolds(retry, { ...pm, postmortem_body_last_updated_at: T(6) }), false)
 })
 
 test('R6-4 the latest incident update is found by time, whatever offset Statuspage writes', () => {

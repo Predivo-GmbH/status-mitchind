@@ -14,7 +14,7 @@
 //   node scripts/incident-sync.mjs --drill    the end-to-end proof: a clearly labelled test incident is opened,
 //                                             moved through monitoring and resolved, with emails OFF, then deleted
 import fs from 'fs'
-import { decide, contentFailure, undoAction, reopenRetryHolds, latestPost } from './lib/decide.mjs'
+import { decide, contentFailure, undoAction, latestPost } from './lib/decide.mjs'
 import { guard, compose, TEMPLATES } from './lib/guard.mjs'
 import { cfg, sp, loadState, saveState, verdicts as readVerdicts } from './lib/io.mjs'
 
@@ -98,18 +98,6 @@ async function run() {
 
   // reconcile with what a person (or the AI, layer C) did on Statuspage since the last run
   for (const [slug, s] of Object.entries(state)) {
-    // a failed reopen is retried only while its incident is still resolved and untouched since (decide.mjs)
-    if (!s.incident && s.retry?.reopen && s.lastResolved?.id && !DRY) {
-      const inc = await sp('GET', `/incidents/${s.lastResolved.id}`).catch(() => null)
-      if (inc && inc.status !== 'resolved' && inc.status !== 'postmortem') {
-        // open again (our reopen went through though its answer was lost, or a person reopened it): it is ours to track
-        s.incident = { id: inc.id, status: inc.status, kind: inc.impact === 'minor' ? 'degraded' : 'down', lastPostAt: latestPost(inc) || new Date().toISOString() }
-        s.lastResolved = null
-        delete s.retry
-        continue
-      }
-      if (!reopenRetryHolds(s.retry, inc)) delete s.retry
-    }
     if (!s.incident?.id || DRY) continue
     const inc = await sp('GET', `/incidents/${s.incident.id}`).catch(() => null)
     if (!inc) { s.incident = null; continue }
@@ -139,7 +127,7 @@ async function run() {
     } catch (e) {
       failure = failure || e
       console.error(`::error::${a.type} ${a.slug} failed: ${e.message}`)
-      next[a.slug] = undoAction(state[a.slug], next[a.slug], now)
+      next[a.slug] = undoAction(state[a.slug], next[a.slug])
       if (!next[a.slug]) delete next[a.slug]
     }
   }

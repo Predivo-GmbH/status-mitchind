@@ -77,12 +77,3 @@ test('R4-4 when the search found no check, an old re-run trigger does not reach 
   await assert.rejects(lastCheck(get(failed, [1]), '1'), /no successful/) // created before every run the search read
   assert.equal(await lastCheck(get(failed, [21]), '21'), at('09:00:00')) // newer than the list: the list lags
 })
-
-test('R6-5 the check names the commit its run checked out', async () => {
-  const get = async (path) => (path.includes('/workflows/')
-    ? { workflow_runs: path.endsWith('page=1') ? [{ id: 2, run_attempt: 1, conclusion: 'success' }, { id: 1, run_attempt: 1, conclusion: 'success' }] : [] }
-    : { jobs: [{ ...job(path.includes('/runs/2/') ? '09:05:00' : '09:10:00'), head_sha: path.includes('/runs/2/') ? 'b' : 'a' }] })
-  const info = {}
-  assert.equal(await lastCheck(get, undefined, info), at('09:10:00'))
-  assert.equal(info.sha, 'a')
-})

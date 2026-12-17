@@ -56,7 +56,7 @@ export async function saveState(state, sha) {
  * hold the previous result (17.12: "Website is down" at 07:26:21, the summary at 07:26:27). post-update.mjs reads
  * master unpinned and keeps the summary.
  */
-export function verdicts({ own = false, read = readOrNull, components = cfg.components, pinned = [process.env.CHECK_RC, process.env.CHECK_RC_START] } = {}) {
+export function verdicts({ own = false, read = readOrNull, components = cfg.components, pinned = process.env.CHECK_RC } = {}) {
   if (!own) {
     const text = read('history/summary.json')
     if (text === null) throw new Error('history/summary.json is missing')
@@ -71,7 +71,6 @@ export function verdicts({ own = false, read = readOrNull, components = cfg.comp
     if (rc === null) throw new Error(`${f} is missing`)
     return probeSlugs(rc)
   }
-  // CHECK_RC_START: the same file as the check's own run checked it out (its head_sha)
   const lists = ['.upptimerc.yml', ...[].concat(pinned || []).filter(Boolean)].map(listed)
   return Object.fromEntries(Object.keys(components).filter((slug) => components[slug] && lists.every((l) => l.has(slug))).flatMap((slug) => {
     const yml = read(`history/${slug}.yml`)

@@ -51,10 +51,12 @@ test('a repeated read still posts the "still working" line', () => {
   assert.deepEqual(types(decide(s, { email: 'down' }, T(70), { check: 2 })), ['still'])
 })
 
-test('a failed public action is retried without waiting for another check', () => {
+test('a failed public action is tried again by the next fresh check, not by the same one', () => {
   const one = decide({}, { email: 'down' }, T(0), { check: 1 }).state
   const two = decide(one, { email: 'down' }, T(5), { check: 2 }).state
   const kept = { email: undoAction(one.email, two.email) }
-  assert.deepEqual(types(decide(kept, { email: 'down' }, T(6), { check: 2 })), ['open'])
+  assert.equal(kept.email.down, 2) // the failed check stays counted
+  assert.deepEqual(types(decide(structuredClone(kept), { email: 'down' }, T(6), { check: 2 })), [])
+  assert.deepEqual(types(decide(kept, { email: 'down' }, T(10), { check: 3 })), ['open'])
 })
 
