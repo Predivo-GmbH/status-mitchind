@@ -1,7 +1,7 @@
 {
   "website": {
     "down": 0,
-    "up": 9,
+    "up": 10,
     "component": "operational",
     "incident": null,
     "lastResolved": {
@@ -16,7 +16,7 @@
   },
   "signin": {
     "down": 0,
-    "up": 2855,
+    "up": 2856,
     "component": "operational",
     "incident": null,
     "lastResolved": {
