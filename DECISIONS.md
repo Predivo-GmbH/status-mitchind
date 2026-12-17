@@ -20,3 +20,8 @@ Chosen: (P1) last-check.mjs lists every successful check the runs it reads hold,
 Alternatives: (P1) process only the triggering run's check (rejected: the concurrency group drops queued syncs, so a check can still be skipped); one incident-sync run per check in the workflow (rejected: a Statuspage reconcile and a state write per check). (P2) keep summary.json and refuse when it disagrees with the yml (rejected: a disagreement is normal for a few seconds after every status change, the sync would fail for nothing).
 The same change goes to status-predivo (where the 13.12 code came from) and to status-leaderanswers.
 Whose: technical, settled.
+
+## 2026-12-17 Second Codex review of #32: how a batch of checks is replayed
+Chosen: (a) while any stored record has no check mark (state written before this change), only the latest check of a batch is used, as before; (b) an older check in a batch is judged at its own end time and skipped entirely if already counted, only the latest one at the clock (so a hold, the 60-minute silence or the reopen window never fires on a past result); (c) last-check reads the stored state and pages back until the oldest mark of a mapped service is covered (bounded by 50 pages), dropping checks older than the mark; (d) every snapshot of a batch is read and validated before anything is published, and progress is saved if decide() still throws mid-batch.
+Alternatives: (a) treat the oldest listed check as the migration point (rejected by Codex: replays recoveries against an open incident); (c) refuse to carry a streak across a gap instead of paging back (rejected: needs a notion of "gap" the runs list cannot give reliably).
+Whose: technical, settled.
