@@ -1,13 +1,13 @@
 {
   "website": {
     "down": 0,
-    "up": 1,
+    "up": 2,
     "component": "operational",
     "incident": {
       "id": "r3yrxzmc2hl9",
       "status": "monitoring",
       "kind": "down",
-      "lastPostAt": "2026-12-17T02:37:31.850Z"
+      "lastPostAt": "2026-12-17T02:37:32.105Z"
     },
     "lastResolved": null,
     "lastHeld": {
@@ -18,7 +18,7 @@
   },
   "signin": {
     "down": 0,
-    "up": 2819,
+    "up": 2820,
     "component": "operational",
     "incident": null,
     "lastResolved": {
