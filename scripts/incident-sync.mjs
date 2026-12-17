@@ -14,7 +14,7 @@
 //   node scripts/incident-sync.mjs --drill    the end-to-end proof: a clearly labelled test incident is opened,
 //                                             moved through monitoring and resolved, with emails OFF, then deleted
 import fs from 'fs'
-import { decide, contentFailure } from './lib/decide.mjs'
+import { decide, contentFailure, undoAction, latestPost } from './lib/decide.mjs'
 import { guard, compose, TEMPLATES } from './lib/guard.mjs'
 import { cfg, sp, loadState, saveState, verdicts as readVerdicts } from './lib/io.mjs'
 
@@ -92,7 +92,8 @@ async function drill() {
 
 // ---- the normal run ---------------------------------------------------------------------------------------
 async function run() {
-  const verdicts = readVerdicts()
+  // pinned to one check: read each verdict from the file that check wrote (summary.json can lag behind it)
+  const verdicts = readVerdicts({ own: !!process.env.CHECK_AT })
   const { state, sha } = DRY ? { state: {}, sha: null } : await loadState()
 
   // reconcile with what a person (or the AI, layer C) did on Statuspage since the last run
@@ -102,13 +103,17 @@ async function run() {
     if (!inc) { s.incident = null; continue }
     if (inc.status === 'resolved' || inc.status === 'postmortem') { s.lastResolved = { id: inc.id, at: inc.resolved_at || new Date().toISOString() }; s.incident = null; continue }
     s.incident.status = inc.status
-    const latest = (inc.incident_updates || []).map((u) => u.created_at).sort().pop()
-    if (latest && latest > s.incident.lastPostAt) s.incident.lastPostAt = latest
+    // compared as times, not as text: Statuspage may answer with another UTC offset
+    const latest = latestPost(inc)
+    if (latest && Date.parse(latest) > (Date.parse(s.incident.lastPostAt) || 0)) s.incident.lastPostAt = latest
   }
 
   const now = new Date().toISOString()
   const content = Object.fromEntries(Object.entries(verdicts).filter(([slug, v]) => contentFailure(slug, v, lastCode(slug), cfg)).map(([slug]) => [slug, true]))
-  const { state: next, actions } = decide(state, verdicts, now, { content })
+  // when the check behind these verdicts ended; the workflow pins history/ to that moment
+  const check = Number(process.env.CHECK_AT) || undefined
+  if (!check && !DRY) throw new Error('CHECK_AT is missing: without it one check could be counted twice')
+  const { state: next, actions } = decide(state, verdicts, now, { content, check })
   console.log(`verdicts: ${Object.entries(verdicts).map(([k, v]) => `${k}=${v}`).join(', ')} | actions: ${actions.map((a) => `${a.type}:${a.slug}`).join(', ') || 'none'}`)
   // Save what was done even when an action fails halfway: otherwise the next run would not know an
   // incident is already open and would open a second one.
@@ -122,7 +127,7 @@ async function run() {
     } catch (e) {
       failure = failure || e
       console.error(`::error::${a.type} ${a.slug} failed: ${e.message}`)
-      next[a.slug] = state[a.slug] ? structuredClone(state[a.slug]) : undefined
+      next[a.slug] = undoAction(state[a.slug], next[a.slug])
       if (!next[a.slug]) delete next[a.slug]
     }
   }

@@ -49,8 +49,62 @@ export async function saveState(state, sha) {
   if (r.status !== 200 && r.status !== 201) throw new Error(`could not save ${FILE}: HTTP ${r.status} ${JSON.stringify(r.j).slice(0, 160)}`)
 }
 
-/** Upptime's latest verdict per mapped service: { slug: 'up' | 'down' | 'degraded' } */
-export function verdicts() {
-  const summary = JSON.parse(fs.readFileSync('history/summary.json', 'utf8'))
-  return Object.fromEntries(summary.filter((s) => cfg.components[s.slug]).map((s) => [s.slug, s.status]))
+/**
+ * Upptime's latest verdict per mapped service: { slug: 'up' | 'down' | 'degraded' }
+ * own: true (a sync pinned to one check, CHECK_AT): each verdict comes from history/<slug>.yml, which the check
+ * commits itself together with its code. summary.json follows seconds later, so at the pinned commit it can still
+ * hold the previous result (17.12: "Website is down" at 07:26:21, the summary at 07:26:27). post-update.mjs reads
+ * master unpinned and keeps the summary.
+ */
+export function verdicts({ own = false, read = readOrNull, components = cfg.components, pinned = process.env.CHECK_RC } = {}) {
+  if (!own) {
+    const text = read('history/summary.json')
+    if (text === null) throw new Error('history/summary.json is missing')
+    const summary = JSON.parse(text)
+    return Object.fromEntries(summary.filter((s) => components[s.slug]).map((s) => [s.slug, s.status]))
+  }
+  // every mapped service, from its own file; a service with no file yet has had no check. Only probes that
+  // .upptimerc.yml lists both now and at the pinned check (CHECK_RC, the workflow's copy of that revision's file):
+  // a retired probe's old history/<slug>.yml stays behind and is no result, also after the probe is restored.
+  const listed = (f) => {
+    const rc = read(f)
+    if (rc === null) throw new Error(`${f} is missing`)
+    return probeSlugs(rc)
+  }
+  const lists = ['.upptimerc.yml', ...[].concat(pinned || []).filter(Boolean)].map(listed)
+  return Object.fromEntries(Object.keys(components).filter((slug) => components[slug] && lists.every((l) => l.has(slug))).flatMap((slug) => {
+    const yml = read(`history/${slug}.yml`)
+    if (yml === null) return []
+    const status = (yml.match(/^status:\s*(\w+)/m) || [])[1]
+    if (!status) throw new Error(`history/${slug}.yml names no status`)
+    return [[slug, status]]
+  }))
+}
+
+/**
+ * Pure: the slugs of the probes under `sites:` in .upptimerc.yml. Each entry's own `slug:`, or else Upptime's
+ * slug of its name (lower case, words joined by "-").
+ */
+export function probeSlugs(yml) {
+  const lines = yml.split(/\r?\n/)
+  const start = lines.findIndex((l) => /^sites:\s*(#.*)?$/.test(l))
+  if (start < 0) return new Set()
+  const block = []
+  // the list may be indented or start at column 0 ("- name: ..."), which YAML allows for a sequence under a key
+  for (const l of lines.slice(start + 1)) { if (/^\S/.test(l) && !/^(#|-(\s|$))/.test(l)) break; block.push(l) }
+  // an entry starts with "- name: ..." or with a "-" alone on its line
+  const indent = (block.find((l) => /^\s*-(\s|$)/.test(l)) || '').match(/^\s*/)[0]
+  const entries = block.join('\n').split(new RegExp(`^${indent}-(?:[ \\t]+|$)`, 'm')).slice(1)
+  return new Set(entries.map((e) => {
+    const unquote = (v) => v.trim().replace(/\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2')
+    const slug = e.match(/^\s*slug:(.*)$/m)
+    if (slug) return unquote(slug[1])
+    const name = unquote((e.match(/^\s*name:(.*)$/m) || [])[1] || '')
+    return name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z\d]+/g, '-').replace(/^-+|-+$/g, '')
+  }).filter(Boolean))
+}
+
+/** the file's text, or null when it does not exist; any other read failure is an error */
+function readOrNull(f) {
+  try { return fs.readFileSync(f, 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e }
 }
