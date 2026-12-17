@@ -126,7 +126,7 @@ async function run() {
     } catch (e) {
       failure = failure || e
       console.error(`::error::${a.type} ${a.slug} failed: ${e.message}`)
-      next[a.slug] = undoAction(state[a.slug], next[a.slug])
+      next[a.slug] = undoAction(state[a.slug], next[a.slug], now)
       if (!next[a.slug]) delete next[a.slug]
     }
   }

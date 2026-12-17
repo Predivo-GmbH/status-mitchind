@@ -56,13 +56,24 @@ export async function saveState(state, sha) {
  * hold the previous result (17.12: "Website is down" at 07:26:21, the summary at 07:26:27). post-update.mjs reads
  * master unpinned and keeps the summary.
  */
-export function verdicts({ own = false, read = (f) => fs.readFileSync(f, 'utf8') } = {}) {
-  const summary = JSON.parse(read('history/summary.json'))
-  const mapped = summary.filter((s) => cfg.components[s.slug])
-  if (!own) return Object.fromEntries(mapped.map((s) => [s.slug, s.status]))
-  return Object.fromEntries(mapped.map((s) => {
-    const status = (read(`history/${s.slug}.yml`).match(/^status:\s*(\w+)/m) || [])[1]
-    if (!status) throw new Error(`history/${s.slug}.yml names no status`)
-    return [s.slug, status]
+export function verdicts({ own = false, read = readOrNull, components = cfg.components } = {}) {
+  if (!own) {
+    const text = read('history/summary.json')
+    if (text === null) throw new Error('history/summary.json is missing')
+    const summary = JSON.parse(text)
+    return Object.fromEntries(summary.filter((s) => components[s.slug]).map((s) => [s.slug, s.status]))
+  }
+  // every mapped service, from its own file; a service with no file yet has had no check
+  return Object.fromEntries(Object.keys(components).filter((slug) => components[slug]).flatMap((slug) => {
+    const yml = read(`history/${slug}.yml`)
+    if (yml === null) return []
+    const status = (yml.match(/^status:\s*(\w+)/m) || [])[1]
+    if (!status) throw new Error(`history/${slug}.yml names no status`)
+    return [[slug, status]]
   }))
+}
+
+/** the file's text, or null when it does not exist; any other read failure is an error */
+function readOrNull(f) {
+  try { return fs.readFileSync(f, 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw e }
 }

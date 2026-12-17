@@ -1,18 +1,28 @@
-// 17.12.2026, review of the port of status-predivo#100: a check read again starts nothing new, and a sync pinned
-// to one check reads that check's own verdict.
+// 17.12.2026, review of the port of status-predivo#100: a check read again is quiet unless a public action on it
+// failed, and a sync pinned to one check reads that check's own verdict.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, CONTENT_HOLD_MIN } from '../scripts/lib/decide.mjs'
-import { cfg, verdicts } from '../scripts/lib/io.mjs'
+import { decide, undoAction, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
+import { verdicts } from '../scripts/lib/io.mjs'
 
 const T = (m) => new Date(Date.parse('2026-12-17T07:00:00Z') + m * 60000).toISOString()
 const types = (r) => r.actions.map((a) => a.type).filter((t) => t !== 'component')
+const resolvedAt = (m) => ({ email: { down: 2, up: 0, component: 'operational', incident: null, lastResolved: { id: 'x', at: T(m) }, check: 5 } })
 
-test('a check read again does not reopen an incident resolved after it', () => {
-  const s = { email: { down: 2, up: 0, component: 'operational', incident: null, lastResolved: { id: 'x', at: T(10) }, check: 5 } }
-  const again = decide(s, { email: 'down' }, T(20), { check: 5 })
-  assert.deepEqual(again.actions, [])
-  assert.deepEqual(types(decide(again.state, { email: 'down' }, T(25), { check: 6 })), ['reopen'])
+test('a check read again does not reopen an incident resolved after it, inside or past the reopen window', () => {
+  for (const later of [20, 10 + REOPEN_WINDOW_MIN + 5]) {
+    const again = decide(resolvedAt(10), { email: 'down' }, T(later), { check: 5 })
+    assert.deepEqual(again.actions, [])
+  }
+  assert.deepEqual(types(decide(resolvedAt(10), { email: 'down' }, T(25), { check: 6 })), ['reopen'])
+})
+
+test('a failed reopen retried after the window closes is still a reopen', () => {
+  const before = resolvedAt(0)
+  const tried = decide(before, { email: 'down' }, T(REOPEN_WINDOW_MIN - 1), { check: 6 })
+  assert.deepEqual(types(tried), ['reopen'])
+  const kept = { email: undoAction(before.email, tried.state.email, T(REOPEN_WINDOW_MIN - 1)) }
+  assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 1), { check: 6 })), ['reopen'])
 })
 
 test('a check read again does not pull an incident back out of monitoring, nor turn it red', () => {
@@ -21,6 +31,12 @@ test('a check read again does not pull an incident back out of monitoring, nor t
   assert.deepEqual(again.actions, [])
   assert.equal(again.state.email.component, 'operational')
   assert.deepEqual(types(decide(again.state, { email: 'down' }, T(25), { check: 6 })), ['relapse'])
+})
+
+test('a good check read again does not undo a later update of the incident', () => {
+  const s = { email: { down: 0, up: 1, component: 'operational', incident: { id: 'x', status: 'identified', kind: 'down', lastPostAt: T(10) }, lastResolved: null, check: 5 } }
+  assert.deepEqual(decide(s, { email: 'up' }, T(20), { check: 5 }).actions, [])
+  assert.deepEqual(types(decide(s, { email: 'up' }, T(25), { check: 6 })), ['monitoring'])
 })
 
 test('a content hold does not end on a check read again, only on a fresh one', () => {
@@ -32,20 +48,25 @@ test('a content hold does not end on a check read again, only on a fresh one', (
   assert.deepEqual(types(decide(again.state, { email: 'down' }, later, { check: 6, content: { email: true } })), ['open'])
 })
 
-test('a failed plain open is still retried on the same check', () => {
-  const s = { email: { down: 2, up: 0, component: 'operational', incident: null, lastResolved: null, check: 5 } }
-  assert.deepEqual(types(decide(s, { email: 'down' }, T(20), { check: 5 })), ['open'])
+test('a failed open is retried on the same check, also after a hard failure ended a hold', () => {
+  const before = { email: { down: 1, up: 0, component: 'operational', incident: null, lastResolved: null, held: { since: T(0) }, check: 5 } }
+  const tried = decide(before, { email: 'down' }, T(10), { check: 6 })
+  assert.deepEqual(types(tried), ['open'])
+  const kept = { email: undoAction(before.email, tried.state.email, T(10)) }
+  assert.deepEqual(types(decide(kept, { email: 'down' }, T(11), { check: 6 })), ['open'])
+  // without a failed action, the same check stays quiet
+  assert.deepEqual(types(decide(tried.state, { email: 'down' }, T(11), { check: 6 })), [])
 })
 
-test('a pinned sync reads the verdict the check wrote, not a summary that lags behind it', () => {
-  const slug = Object.keys(cfg.components).find((k) => cfg.components[k])
-  if (!slug) return // no component is mapped in this repository yet
+test('a pinned sync reads the verdict each check wrote, not a summary that lags behind it', () => {
+  const components = { website: 'c1', email: 'c2', unmapped: '' }
   const files = {
-    'history/summary.json': JSON.stringify([{ slug, status: 'down' }]),
-    [`history/${slug}.yml`]: 'url: https://example.test/\nstatus: up\ncode: 200\n',
+    'history/summary.json': JSON.stringify([{ slug: 'website', status: 'down' }]),
+    'history/website.yml': 'url: https://example.test/\nstatus: up\ncode: 200\n',
+    'history/email.yml': 'url: https://example.test/mail\nstatus: down\ncode: 0\n',
   }
-  const read = (f) => files[f]
-  assert.equal(verdicts({ own: true, read })[slug], 'up')
-  assert.equal(verdicts({ read })[slug], 'down')
-  assert.throws(() => verdicts({ own: true, read: (f) => (f.endsWith('.yml') ? 'url: x\n' : files[f]) }), /names no status/)
+  const read = (f) => files[f] ?? null
+  assert.deepEqual(verdicts({ own: true, read, components }), { website: 'up', email: 'down' })
+  assert.deepEqual(verdicts({ read, components }), { website: 'down' })
+  assert.throws(() => verdicts({ own: true, components, read: (f) => (f.endsWith('.yml') ? 'url: x\n' : files[f]) }), /names no status/)
 })

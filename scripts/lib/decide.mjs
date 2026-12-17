@@ -65,12 +65,15 @@ export function decide(state, verdicts, now, opts = {}) {
     if (opts.check) s.check = opts.check
     if (failing) s.up = 0; else s.down = 0
     if (counts) { if (failing) s.down += 1; else s.up += 1 }
-    // A REPEATED CHECK STARTS NOTHING NEW (17.12.2026, review of the mitchind port): a check read again must not
-    // undo an update made after it (an incident moved to monitoring or resolved by hand), and must not end a
-    // content hold on the clock alone. A reopen, a relapse and an open at the end of a hold wait for a fresh
-    // check. A failed plain open is still retried at once, and "still working on it" is still posted.
-    const repeat = !!opts.check && !counts
-    let waited = false
+    // A CHECK READ AGAIN IS QUIET (17.12.2026, review of the mitchind port). It must not undo an update made after
+    // it (an incident moved to monitoring, given a new status or resolved by hand), and must not end a content hold
+    // or a reopen window on the clock alone. So it opens, reopens, relapses, recovers and recolours nothing; only
+    // "still working on it" is posted. The one exception is a retry: when a public action on this service failed,
+    // undoAction() marks the record, and the same check is then judged in full again, timed as the failed attempt.
+    const retry = s.retry
+    delete s.retry
+    const quiet = !!opts.check && !counts && !retry
+    const at = retry?.at || now
 
     // what the service should show: red only after OPEN_AFTER failures, green on the first good check
     let wantComponent = s.component
@@ -90,9 +93,9 @@ export function decide(state, verdicts, now, opts = {}) {
     if (!failing && s.held) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
 
     if (failing && s.down >= OPEN_AFTER) {
-      const recent = !inc && s.lastResolved && minutes(now, s.lastResolved.at) < REOPEN_WINDOW_MIN
-      if (repeat && ((!inc && (recent || s.held)) || inc?.status === 'monitoring')) {
-        waited = true
+      const recent = !inc && s.lastResolved && minutes(at, s.lastResolved.at) < REOPEN_WINDOW_MIN
+      if (quiet && (!inc || inc.status === 'monitoring')) {
+        // a check read again: nothing new starts, see above
       } else if (!inc) {
         if (s.held) { s.lastHeld = { since: s.held.since, until: now, opened: true }; delete s.held }
         actions.push({ type: recent ? 'reopen' : 'open', slug, kind: verdict, id: recent ? s.lastResolved.id : undefined, component: wantComponent, notify: true })
@@ -107,7 +110,7 @@ export function decide(state, verdicts, now, opts = {}) {
         inc.lastPostAt = now
       }
     }
-    if (!failing && inc) {
+    if (!failing && inc && !quiet) {
       if (s.up >= RESOLVE_AFTER) {
         actions.push({ type: 'resolve', slug, id: inc.id, component: 'operational', notify: true })
         s.lastResolved = { id: inc.id, at: now }
@@ -117,7 +120,7 @@ export function decide(state, verdicts, now, opts = {}) {
         inc.status = 'monitoring'; inc.lastPostAt = now
       }
     }
-    if (waited) wantComponent = s.component
+    if (quiet) wantComponent = s.component
     // a colour change that no incident action carries (e.g. recovery after a single blip never opened one)
     if (wantComponent !== s.component && !actions.some((a) => a.slug === slug && a.component)) {
       actions.push({ type: 'component', slug, component: wantComponent })
@@ -129,9 +132,10 @@ export function decide(state, verdicts, now, opts = {}) {
 
 /**
  * Pure: what is kept for a service whose public action failed: the incident as it was, so the action is
- * tried again, and the checks as counted, so the retry needs no further check.
+ * tried again, and the checks as counted, so the retry needs no further check. `retry` lets the next read of the
+ * same check act in full, timed as the first failed attempt (now), so a reopen does not turn into a new incident.
  */
-export function undoAction(before, after) {
+export function undoAction(before, after, now) {
   if (!before) return undefined
-  return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }) }
+  return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry: before.retry || { at: now } }
 }
