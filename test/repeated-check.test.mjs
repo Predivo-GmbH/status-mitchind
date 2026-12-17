@@ -2,8 +2,8 @@
 // failed, and a sync pinned to one check reads that check's own verdict.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, undoAction, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
-import { verdicts } from '../scripts/lib/io.mjs'
+import { decide, undoAction, reopenRetryHolds, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
+import { verdicts, probeSlugs } from '../scripts/lib/io.mjs'
 
 const T = (m) => new Date(Date.parse('2026-12-17T07:00:00Z') + m * 60000).toISOString()
 const types = (r) => r.actions.map((a) => a.type).filter((t) => t !== 'component')
@@ -89,9 +89,58 @@ test('a pinned sync reads the verdict each check wrote, not a summary that lags 
     'history/summary.json': JSON.stringify([{ slug: 'website', status: 'down' }]),
     'history/website.yml': 'url: https://example.test/\nstatus: up\ncode: 200\n',
     'history/email.yml': 'url: https://example.test/mail\nstatus: down\ncode: 0\n',
+    '.upptimerc.yml': 'sites:\n  - name: Website\n    slug: website\n  - name: Email\n    slug: email\n',
   }
   const read = (f) => files[f] ?? null
   assert.deepEqual(verdicts({ own: true, read, components }), { website: 'up', email: 'down' })
   assert.deepEqual(verdicts({ read, components }), { website: 'down' })
-  assert.throws(() => verdicts({ own: true, components, read: (f) => (f.endsWith('.yml') ? 'url: x\n' : files[f]) }), /names no status/)
+  assert.throws(() => verdicts({ own: true, components, read: (f) => (f.startsWith('history/') && f.endsWith('.yml') ? 'url: x\n' : files[f]) }), /names no status/)
+})
+
+// ---- round 4 of the port's review (17.12.2026) ----------------------------------------------------------------
+
+test('R4-1 a retry is void once someone posted on the incident by hand, even with the status unchanged', () => {
+  const before = { email: { down: 0, up: 2, component: 'operational', incident: { id: 'x', status: 'monitoring', kind: 'down', lastPostAt: T(10) }, lastResolved: null, check: 5 } }
+  const tried = decide(before, { email: 'up' }, T(20), { check: 6 })
+  assert.deepEqual(types(tried), ['resolve'])
+  const kept = { email: undoAction(before.email, tried.state.email, T(20)) }
+  // nobody touched it: the same check resolves again
+  assert.deepEqual(types(decide(structuredClone(kept), { email: 'up' }, T(21), { check: 6 })), ['resolve'])
+  // a monitoring update posted by hand since (reconciled: lastPostAt moves, the status stays)
+  kept.email.incident.lastPostAt = T(20.5)
+  assert.deepEqual(decide(kept, { email: 'up' }, T(21), { check: 6 }).actions, [])
+})
+
+test('R4-2 a failed reopen is keyed on the resolution it reopens; a new resolution voids it', () => {
+  const before = resolvedAt(0)
+  const tried = decide(before, { email: 'down' }, T(5), { check: 6 })
+  assert.deepEqual(types(tried), ['reopen'])
+  const kept = { email: undoAction(before.email, tried.state.email, T(5)) }
+  assert.ok(kept.email.retry.incident, 'the retry names the resolution')
+  assert.deepEqual(types(decide(structuredClone(kept), { email: 'down' }, T(6), { check: 6 })), ['reopen'])
+  // reopened and resolved again by hand in between: reconciled into a new resolution
+  kept.email.lastResolved = { id: 'x', at: T(5.5) }
+  assert.deepEqual(decide(kept, { email: 'down' }, T(6), { check: 6 }).actions, [])
+})
+
+test('R4-2 a reopen is retried only while Statuspage still shows the incident resolved and untouched since', () => {
+  const retry = { at: T(5), check: 6, incident: 'r:x:' + T(0) }
+  const resolved = { status: 'resolved', resolved_at: T(0), incident_updates: [{ created_at: T(0) }] }
+  assert.equal(reopenRetryHolds(retry, resolved), true)
+  assert.equal(reopenRetryHolds(retry, { ...resolved, status: 'investigating' }), false)
+  assert.equal(reopenRetryHolds(retry, { ...resolved, resolved_at: T(5.5) }), false)
+  assert.equal(reopenRetryHolds(retry, { ...resolved, incident_updates: [{ created_at: T(6) }] }), false)
+  assert.equal(reopenRetryHolds(retry, null), false)
+})
+
+test('R4-3 a pinned sync counts only probes that .upptimerc.yml still lists', () => {
+  const components = { website: 'c1', signin: 'c2' }
+  const files = {
+    '.upptimerc.yml': '# comment\nsites:\n  # one site\n  - name: Website\n    slug: website\n    headers:\n      - "x: y"\n\nskipDescriptionUpdate: true\n',
+    'history/website.yml': 'status: up\n',
+    'history/signin.yml': 'status: down\n', // the retired probe's last result
+  }
+  assert.deepEqual(verdicts({ own: true, components, read: (f) => files[f] ?? null }), { website: 'up' })
+  assert.deepEqual([...probeSlugs('sites:\n  - name: Client portal\n  - name: "Sign-in" # x\n    slug: "signin"\n')], ['client-portal', 'signin'])
+  assert.throws(() => verdicts({ own: true, components, read: (f) => (f === '.upptimerc.yml' ? null : files[f]) }), /upptimerc.yml is missing/)
 })

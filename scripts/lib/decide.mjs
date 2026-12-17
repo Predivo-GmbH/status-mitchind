@@ -74,7 +74,7 @@ export function decide(state, verdicts, now, opts = {}) {
     // in between is respected). Quiet reads also neither start nor end a content hold.
     const retry = s.retry
     delete s.retry
-    const valid = !!retry && retry.check === opts.check && retry.incident === incidentKey(s.incident)
+    const valid = !!retry && retry.check === opts.check && retry.incident === incidentKey(s.incident, s.lastResolved)
     const quiet = !!opts.check && !counts && !valid
     const at = (valid && retry.at) || now
 
@@ -140,13 +140,29 @@ export function decide(state, verdicts, now, opts = {}) {
  */
 export function undoAction(before, after, now) {
   if (!before) return undefined
-  const incident = incidentKey(before.incident)
+  const incident = incidentKey(before.incident, before.lastResolved)
   const same = before.retry && before.retry.check === after.check && before.retry.incident === incident
   const retry = same ? before.retry : { at: now, check: after.check, incident }
   return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry }
 }
 
-/** which incident, in which state: a retry is void once this changed (reconciled with Statuspage) */
-function incidentKey(inc) {
-  return inc ? `${inc.id}:${inc.status}` : null
+/**
+ * Pure: may a failed reopen (or open) still be retried? Only while the incident it would reopen is still resolved
+ * on Statuspage and nobody resolved it again or posted on it since the failed attempt (retry.at). `inc` is
+ * Statuspage's incident, or null when it could not be read.
+ */
+export function reopenRetryHolds(retry, inc) {
+  if (!retry || !inc || (inc.status !== 'resolved' && inc.status !== 'postmortem')) return false
+  const touched = [inc.resolved_at, ...(inc.incident_updates || []).map((u) => u.created_at)].map((t) => Date.parse(t) || 0)
+  return Math.max(0, ...touched) <= Date.parse(retry.at)
+}
+
+/**
+ * which incident, in which state: a retry is void once this changed (reconciled with Statuspage). An update posted
+ * by hand moves lastPostAt even when the status stays. With no open incident, a failed reopen is keyed on the
+ * resolution it reopens, so a resolution recorded since voids it too.
+ */
+function incidentKey(inc, resolved) {
+  if (inc) return `${inc.id}:${inc.status}:${inc.lastPostAt}`
+  return resolved ? `r:${resolved.id}:${resolved.at}` : null
 }

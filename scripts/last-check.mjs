@@ -31,15 +31,24 @@ export async function lastCheck(get, trigger) {
   // retry a failed action. One page beyond that one is read too: pages are in creation order, so a check that
   // ended later can sit just past the boundary.
   let listed = 0
+  let oldest = Infinity // creation time of the oldest run the search read
   for (let page = 1; page <= PAGES; page++) {
     const { workflow_runs: runs } = await get(`/actions/workflows/uptime.yml/runs?branch=master&per_page=${RECENT}&page=${page}`)
+    for (const r of runs) oldest = Math.min(oldest, Date.parse(r.created_at) || Infinity)
     const found = listed
     // a run that was never re-run and did not succeed needs no look at its jobs (API allowance in a long outage)
     listed = Math.max(listed, await latestEnd(runs.filter((r) => r.run_attempt > 1 || r.conclusion === 'success').map((r) => String(r.id))))
     if (found || !runs.length) break
   }
   // the triggering run is compared with what the list holds; an old one never stands in for it
-  const end = Math.max(listed, trigger ? await latestEnd([String(trigger)]) : 0)
+  let triggered = trigger ? await latestEnd([String(trigger)]) : 0
+  // When the search found no check, a trigger counts only if it was created after the oldest run the search read:
+  // an old re-run is not allowed to reach past the PAGES limit (17.12.2026, review of the port)
+  if (triggered && !listed && oldest < Infinity) {
+    const created = Date.parse((await get(`/actions/runs/${trigger}/attempts/1`)).created_at)
+    if (!(created >= oldest)) triggered = 0
+  }
+  const end = Math.max(listed, triggered)
   if (!end) throw new Error('no successful Uptime CI check found')
   return end
 }

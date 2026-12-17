@@ -14,7 +14,7 @@
 //   node scripts/incident-sync.mjs --drill    the end-to-end proof: a clearly labelled test incident is opened,
 //                                             moved through monitoring and resolved, with emails OFF, then deleted
 import fs from 'fs'
-import { decide, contentFailure, undoAction } from './lib/decide.mjs'
+import { decide, contentFailure, undoAction, reopenRetryHolds } from './lib/decide.mjs'
 import { guard, compose, TEMPLATES } from './lib/guard.mjs'
 import { cfg, sp, loadState, saveState, verdicts as readVerdicts } from './lib/io.mjs'
 
@@ -98,6 +98,11 @@ async function run() {
 
   // reconcile with what a person (or the AI, layer C) did on Statuspage since the last run
   for (const [slug, s] of Object.entries(state)) {
+    // a failed reopen is retried only while its incident is still resolved and untouched since (decide.mjs)
+    if (!s.incident && s.retry && s.lastResolved?.id && !DRY) {
+      const inc = await sp('GET', `/incidents/${s.lastResolved.id}`).catch(() => null)
+      if (!reopenRetryHolds(s.retry, inc)) delete s.retry
+    }
     if (!s.incident?.id || DRY) continue
     const inc = await sp('GET', `/incidents/${s.incident.id}`).catch(() => null)
     if (!inc) { s.incident = null; continue }

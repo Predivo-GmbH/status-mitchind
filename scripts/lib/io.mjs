@@ -63,14 +63,39 @@ export function verdicts({ own = false, read = readOrNull, components = cfg.comp
     const summary = JSON.parse(text)
     return Object.fromEntries(summary.filter((s) => components[s.slug]).map((s) => [s.slug, s.status]))
   }
-  // every mapped service, from its own file; a service with no file yet has had no check
-  return Object.fromEntries(Object.keys(components).filter((slug) => components[slug]).flatMap((slug) => {
+  // every mapped service, from its own file; a service with no file yet has had no check. Only probes that
+  // .upptimerc.yml still lists: a retired probe's old history/<slug>.yml stays behind and is no result.
+  const rc = read('.upptimerc.yml')
+  if (rc === null) throw new Error('.upptimerc.yml is missing')
+  const probes = probeSlugs(rc)
+  return Object.fromEntries(Object.keys(components).filter((slug) => components[slug] && probes.has(slug)).flatMap((slug) => {
     const yml = read(`history/${slug}.yml`)
     if (yml === null) return []
     const status = (yml.match(/^status:\s*(\w+)/m) || [])[1]
     if (!status) throw new Error(`history/${slug}.yml names no status`)
     return [[slug, status]]
   }))
+}
+
+/**
+ * Pure: the slugs of the probes under `sites:` in .upptimerc.yml. Each entry's own `slug:`, or else Upptime's
+ * slug of its name (lower case, words joined by "-").
+ */
+export function probeSlugs(yml) {
+  const lines = yml.split(/\r?\n/)
+  const start = lines.findIndex((l) => /^sites:\s*(#.*)?$/.test(l))
+  if (start < 0) return new Set()
+  const block = []
+  for (const l of lines.slice(start + 1)) { if (/^\S/.test(l) && !l.startsWith('#')) break; block.push(l) }
+  const indent = (block.find((l) => /^\s*-\s/.test(l)) || '').match(/^\s*/)[0]
+  const entries = block.join('\n').split(new RegExp(`^${indent}-\\s`, 'm')).slice(1)
+  return new Set(entries.map((e) => {
+    const unquote = (v) => v.trim().replace(/\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2')
+    const slug = e.match(/^\s*slug:(.*)$/m)
+    if (slug) return unquote(slug[1])
+    const name = unquote((e.match(/^\s*name:(.*)$/m) || [])[1] || '')
+    return name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z\d]+/g, '-').replace(/^-+|-+$/g, '')
+  }).filter(Boolean))
 }
 
 /** the file's text, or null when it does not exist; any other read failure is an error */

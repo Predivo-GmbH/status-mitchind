@@ -61,3 +61,19 @@ test('a re-run run is judged by its first attempt, whatever the list says now', 
 test('no successful check stops the sync', async () => {
   await assert.rejects(lastCheck(api([1], { 1: [job('09:00:00', 'failure')] })), /no successful/)
 })
+
+test('R4-4 when the search found no check, an old re-run trigger does not reach past the page limit', async () => {
+  const created = (id) => '2026-12-13T' + String(id % 24).padStart(2, '0') + ':00:00Z'
+  const get = (listed, ok) => async (path) => {
+    if (path.includes('/workflows/')) {
+      const page = Number(path.match(/&page=(\d+)/)[1])
+      return { workflow_runs: listed.slice((page - 1) * RECENT, page * RECENT).map((id) => ({ id, run_attempt: 1, conclusion: 'failure', created_at: created(id) })) }
+    }
+    if (path.endsWith('/attempts/1')) return { created_at: created(Number(path.match(/runs\/(\d+)/)[1])) }
+    const id = Number(path.match(/runs\/(\d+)\/attempts\/1\/jobs/)[1])
+    return { jobs: [job('09:00:00', ok.includes(id) ? 'success' : 'failure')] }
+  }
+  const failed = [20, 19, 18]
+  await assert.rejects(lastCheck(get(failed, [1]), '1'), /no successful/) // created before every run the search read
+  assert.equal(await lastCheck(get(failed, [21]), '21'), at('09:00:00')) // newer than the list: the list lags
+})
