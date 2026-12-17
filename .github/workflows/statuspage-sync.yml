@@ -62,6 +62,8 @@ jobs:
           test -n "$rev"
           # --no-overlay: a file that exists on master but not yet at that check is removed, not read as its result
           git checkout --no-overlay "$rev" -- history
+          # which probes existed at that check, kept apart so the offline tests still read master's configuration
+          git show "$rev:.upptimerc.yml" > "$RUNNER_TEMP/upptimerc-at-check.yml"
       # the rules and the guard are tested before every run: an untested change never reaches the page
       - name: Rules and guard (offline tests)
         run: node --test test/*.test.mjs
@@ -70,4 +72,5 @@ jobs:
           STATUSPAGE_API_KEY: ${{ secrets.STATUSPAGE_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           CHECK_AT: ${{ steps.check.outputs.at }}
+          CHECK_RC: ${{ runner.temp }}/upptimerc-at-check.yml
         run: node scripts/incident-sync.mjs ${{ inputs.drill && '--drill' || '' }}

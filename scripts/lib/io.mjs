@@ -56,7 +56,7 @@ export async function saveState(state, sha) {
  * hold the previous result (17.12: "Website is down" at 07:26:21, the summary at 07:26:27). post-update.mjs reads
  * master unpinned and keeps the summary.
  */
-export function verdicts({ own = false, read = readOrNull, components = cfg.components } = {}) {
+export function verdicts({ own = false, read = readOrNull, components = cfg.components, pinned = process.env.CHECK_RC } = {}) {
   if (!own) {
     const text = read('history/summary.json')
     if (text === null) throw new Error('history/summary.json is missing')
@@ -64,11 +64,16 @@ export function verdicts({ own = false, read = readOrNull, components = cfg.comp
     return Object.fromEntries(summary.filter((s) => components[s.slug]).map((s) => [s.slug, s.status]))
   }
   // every mapped service, from its own file; a service with no file yet has had no check. Only probes that
-  // .upptimerc.yml still lists: a retired probe's old history/<slug>.yml stays behind and is no result.
-  const rc = read('.upptimerc.yml')
-  if (rc === null) throw new Error('.upptimerc.yml is missing')
-  const probes = probeSlugs(rc)
-  return Object.fromEntries(Object.keys(components).filter((slug) => components[slug] && probes.has(slug)).flatMap((slug) => {
+  // .upptimerc.yml lists both now and at the pinned check (CHECK_RC, the workflow's copy of that revision's file):
+  // a retired probe's old history/<slug>.yml stays behind and is no result, also after the probe is restored.
+  const listed = (f) => {
+    const rc = read(f)
+    if (rc === null) throw new Error(`${f} is missing`)
+    return probeSlugs(rc)
+  }
+  const now = listed('.upptimerc.yml')
+  const then = pinned ? listed(pinned) : now
+  return Object.fromEntries(Object.keys(components).filter((slug) => components[slug] && now.has(slug) && then.has(slug)).flatMap((slug) => {
     const yml = read(`history/${slug}.yml`)
     if (yml === null) return []
     const status = (yml.match(/^status:\s*(\w+)/m) || [])[1]
@@ -86,7 +91,8 @@ export function probeSlugs(yml) {
   const start = lines.findIndex((l) => /^sites:\s*(#.*)?$/.test(l))
   if (start < 0) return new Set()
   const block = []
-  for (const l of lines.slice(start + 1)) { if (/^\S/.test(l) && !l.startsWith('#')) break; block.push(l) }
+  // the list may be indented or start at column 0 ("- name: ..."), which YAML allows for a sequence under a key
+  for (const l of lines.slice(start + 1)) { if (/^\S/.test(l) && !/^(#|-(\s|$))/.test(l)) break; block.push(l) }
   const indent = (block.find((l) => /^\s*-\s/.test(l)) || '').match(/^\s*/)[0]
   const entries = block.join('\n').split(new RegExp(`^${indent}-\\s`, 'm')).slice(1)
   return new Set(entries.map((e) => {

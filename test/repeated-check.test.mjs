@@ -144,3 +144,44 @@ test('R4-3 a pinned sync counts only probes that .upptimerc.yml still lists', ()
   assert.deepEqual([...probeSlugs('sites:\n  - name: Client portal\n  - name: "Sign-in" # x\n    slug: "signin"\n')], ['client-portal', 'signin'])
   assert.throws(() => verdicts({ own: true, components, read: (f) => (f === '.upptimerc.yml' ? null : files[f]) }), /upptimerc.yml is missing/)
 })
+
+// ---- round 5 of the port's review (17.12.2026) ----------------------------------------------------------------
+
+test('R5-1 a probe counts only when .upptimerc.yml lists it now and at the pinned check', () => {
+  const components = { website: 'c1', signin: 'c2' }
+  const both = 'sites:\n  - name: Website\n    slug: website\n  - name: Sign-in\n    slug: signin\n'
+  const files = {
+    '.upptimerc.yml': both, // restored since
+    'pinned.yml': 'sites:\n  - name: Website\n    slug: website\n', // retired at the check
+    'history/website.yml': 'status: up\n',
+    'history/signin.yml': 'status: down\n', // its result from before it was retired
+  }
+  const read = (f) => files[f] ?? null
+  assert.deepEqual(verdicts({ own: true, components, read, pinned: 'pinned.yml' }), { website: 'up' })
+  assert.deepEqual(verdicts({ own: true, components, read, pinned: undefined }), { website: 'up', signin: 'down' })
+  assert.throws(() => verdicts({ own: true, components, read, pinned: 'gone.yml' }), /gone.yml is missing/)
+})
+
+test('R5-2 a failed plain open is retried whatever happened to an old resolution', () => {
+  const before = resolvedAt(0)
+  const tried = decide(before, { email: 'down' }, T(REOPEN_WINDOW_MIN + 30), { check: 6 })
+  assert.deepEqual(types(tried), ['open'])
+  const kept = { email: undoAction(before.email, tried.state.email, T(REOPEN_WINDOW_MIN + 30)) }
+  assert.equal(kept.email.retry.reopen, undefined)
+  assert.equal(kept.email.retry.incident, null) // keyed on no old resolution, so the sync reads none
+  assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 32), { check: 6 })), ['open'])
+  // a failed reopen is marked as one
+  const reopened = decide(before, { email: 'down' }, T(5), { check: 6 })
+  assert.equal(undoAction(before.email, reopened.state.email, T(5)).retry.reopen, true)
+})
+
+test('R5-3 a colour change after a long silence rides on the "still working on it" post', () => {
+  const s = { email: { down: 3, up: 0, component: 'degraded_performance', incident: { id: 'x', status: 'investigating', kind: 'degraded', lastPostAt: T(0) }, lastResolved: null, check: 5 } }
+  const r = decide(s, { email: 'down' }, T(70), { check: 6 })
+  assert.deepEqual(r.actions.map((a) => [a.type, a.component]), [['still', 'major_outage']])
+})
+
+test('R5-4 a sites list that starts at column 0 is read too', () => {
+  const yml = 'owner: x\nsites:\n- name: Website\n  slug: website\n  headers:\n    - "x: y"\n- name: Client portal\n# done\nskipTopicsUpdate: true\n'
+  assert.deepEqual([...probeSlugs(yml)], ['website', 'client-portal'])
+})

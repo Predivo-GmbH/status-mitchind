@@ -99,7 +99,7 @@ async function run() {
   // reconcile with what a person (or the AI, layer C) did on Statuspage since the last run
   for (const [slug, s] of Object.entries(state)) {
     // a failed reopen is retried only while its incident is still resolved and untouched since (decide.mjs)
-    if (!s.incident && s.retry && s.lastResolved?.id && !DRY) {
+    if (!s.incident && s.retry?.reopen && s.lastResolved?.id && !DRY) {
       const inc = await sp('GET', `/incidents/${s.lastResolved.id}`).catch(() => null)
       if (!reopenRetryHolds(s.retry, inc)) delete s.retry
     }

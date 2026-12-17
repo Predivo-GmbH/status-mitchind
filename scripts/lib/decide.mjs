@@ -74,7 +74,7 @@ export function decide(state, verdicts, now, opts = {}) {
     // in between is respected). Quiet reads also neither start nor end a content hold.
     const retry = s.retry
     delete s.retry
-    const valid = !!retry && retry.check === opts.check && retry.incident === incidentKey(s.incident, s.lastResolved)
+    const valid = !!retry && retry.check === opts.check && retry.incident === incidentKey(s.incident, retry.reopen && s.lastResolved)
     const quiet = !!opts.check && !counts && !valid
     const at = (valid && retry.at) || now
 
@@ -124,6 +124,9 @@ export function decide(state, verdicts, now, opts = {}) {
       }
     }
     if (quiet) wantComponent = s.component
+    // a colour change rides on "still working on it": one PATCH, so a failed colour never undoes a post that went out
+    const still = actions.find((a) => a.slug === slug && a.type === 'still')
+    if (still && wantComponent !== s.component) still.component = wantComponent
     // a colour change that no incident action carries (e.g. recovery after a single blip never opened one)
     if (wantComponent !== s.component && !actions.some((a) => a.slug === slug && a.component)) {
       actions.push({ type: 'component', slug, component: wantComponent })
@@ -140,14 +143,16 @@ export function decide(state, verdicts, now, opts = {}) {
  */
 export function undoAction(before, after, now) {
   if (!before) return undefined
-  const incident = incidentKey(before.incident, before.lastResolved)
+  // a failed reopen targets before.lastResolved; a plain open does not depend on any old resolution
+  const reopen = !before.incident && !!after.incident?.id
+  const incident = incidentKey(before.incident, reopen && before.lastResolved)
   const same = before.retry && before.retry.check === after.check && before.retry.incident === incident
-  const retry = same ? before.retry : { at: now, check: after.check, incident }
+  const retry = same ? before.retry : { at: now, check: after.check, incident, ...(reopen && { reopen: true }) }
   return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry }
 }
 
 /**
- * Pure: may a failed reopen (or open) still be retried? Only while the incident it would reopen is still resolved
+ * Pure: may a failed reopen still be retried? Only while the incident it would reopen is still resolved
  * on Statuspage and nobody resolved it again or posted on it since the failed attempt (retry.at). `inc` is
  * Statuspage's incident, or null when it could not be read.
  */
