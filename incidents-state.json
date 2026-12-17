@@ -1,15 +1,13 @@
 {
   "website": {
     "down": 0,
-    "up": 2,
+    "up": 3,
     "component": "operational",
-    "incident": {
+    "incident": null,
+    "lastResolved": {
       "id": "rsyydy1nrxlg",
-      "status": "monitoring",
-      "kind": "down",
-      "lastPostAt": "2026-12-17T07:28:43.596Z"
+      "at": "2026-12-17T07:43:08.552Z"
     },
-    "lastResolved": null,
     "lastHeld": {
       "since": "2026-12-17T02:13:27.812Z",
       "until": "2026-12-17T02:35:16.754Z",
@@ -18,7 +16,7 @@
   },
   "signin": {
     "down": 0,
-    "up": 2860,
+    "up": 2861,
     "component": "operational",
     "incident": null,
     "lastResolved": {
