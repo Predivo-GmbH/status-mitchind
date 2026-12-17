@@ -14,7 +14,7 @@
 //   node scripts/incident-sync.mjs --drill    the end-to-end proof: a clearly labelled test incident is opened,
 //                                             moved through monitoring and resolved, with emails OFF, then deleted
 import fs from 'fs'
-import { decide, contentFailure, undoAction, reopenRetryHolds } from './lib/decide.mjs'
+import { decide, contentFailure, undoAction, reopenRetryHolds, latestPost } from './lib/decide.mjs'
 import { guard, compose, TEMPLATES } from './lib/guard.mjs'
 import { cfg, sp, loadState, saveState, verdicts as readVerdicts } from './lib/io.mjs'
 
@@ -101,6 +101,13 @@ async function run() {
     // a failed reopen is retried only while its incident is still resolved and untouched since (decide.mjs)
     if (!s.incident && s.retry?.reopen && s.lastResolved?.id && !DRY) {
       const inc = await sp('GET', `/incidents/${s.lastResolved.id}`).catch(() => null)
+      if (inc && inc.status !== 'resolved' && inc.status !== 'postmortem') {
+        // open again (our reopen went through though its answer was lost, or a person reopened it): it is ours to track
+        s.incident = { id: inc.id, status: inc.status, kind: inc.impact === 'minor' ? 'degraded' : 'down', lastPostAt: latestPost(inc) || new Date().toISOString() }
+        s.lastResolved = null
+        delete s.retry
+        continue
+      }
       if (!reopenRetryHolds(s.retry, inc)) delete s.retry
     }
     if (!s.incident?.id || DRY) continue
@@ -108,8 +115,9 @@ async function run() {
     if (!inc) { s.incident = null; continue }
     if (inc.status === 'resolved' || inc.status === 'postmortem') { s.lastResolved = { id: inc.id, at: inc.resolved_at || new Date().toISOString() }; s.incident = null; continue }
     s.incident.status = inc.status
-    const latest = (inc.incident_updates || []).map((u) => u.created_at).sort().pop()
-    if (latest && latest > s.incident.lastPostAt) s.incident.lastPostAt = latest
+    // compared as times, not as text: Statuspage may answer with another UTC offset
+    const latest = latestPost(inc)
+    if (latest && Date.parse(latest) > (Date.parse(s.incident.lastPostAt) || 0)) s.incident.lastPostAt = latest
   }
 
   const now = new Date().toISOString()

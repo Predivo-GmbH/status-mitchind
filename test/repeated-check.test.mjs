@@ -2,7 +2,7 @@
 // failed, and a sync pinned to one check reads that check's own verdict.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, undoAction, reopenRetryHolds, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
+import { decide, undoAction, reopenRetryHolds, latestPost, CONTENT_HOLD_MIN, REOPEN_WINDOW_MIN } from '../scripts/lib/decide.mjs'
 import { verdicts, probeSlugs } from '../scripts/lib/io.mjs'
 
 const T = (m) => new Date(Date.parse('2026-12-17T07:00:00Z') + m * 60000).toISOString()
@@ -184,4 +184,34 @@ test('R5-3 a colour change after a long silence rides on the "still working on i
 test('R5-4 a sites list that starts at column 0 is read too', () => {
   const yml = 'owner: x\nsites:\n- name: Website\n  slug: website\n  headers:\n    - "x: y"\n- name: Client portal\n# done\nskipTopicsUpdate: true\n'
   assert.deepEqual([...probeSlugs(yml)], ['website', 'client-portal'])
+})
+
+// ---- round 6 of the port's review (17.12.2026) ----------------------------------------------------------------
+
+test('R6-1 a probe counts only when every pinned configuration lists it, including the one its run checked out', () => {
+  const components = { website: 'c1', signin: 'c2' }
+  const both = 'sites:\n  - name: Website\n    slug: website\n  - name: Sign-in\n    slug: signin\n'
+  const files = { '.upptimerc.yml': both, 'end.yml': both, 'start.yml': 'sites:\n  - name: Website\n    slug: website\n', 'history/website.yml': 'status: up\n', 'history/signin.yml': 'status: down\n' }
+  const read = (f) => files[f] ?? null
+  assert.deepEqual(verdicts({ own: true, components, read, pinned: ['end.yml', 'start.yml'] }), { website: 'up' })
+  assert.deepEqual(verdicts({ own: true, components, read, pinned: ['end.yml', undefined] }), { website: 'up', signin: 'down' })
+})
+
+test('R6-2 a site entry whose "-" stands alone on its line is read', () => {
+  assert.deepEqual([...probeSlugs('sites:\n  -\n    name: Website\n    slug: website\n  -\n    name: Sign-in\n    slug: signin\n')], ['website', 'signin'])
+  assert.deepEqual([...probeSlugs('sites:\n-\n  name: Website\n  slug: website\n')], ['website'])
+})
+
+test('R6-3 a postmortem published after a failed reopen voids its retry', () => {
+  const retry = { at: T(5), check: 6, incident: 'r:x:' + T(0), reopen: true }
+  const pm = { status: 'postmortem', resolved_at: T(0), incident_updates: [{ created_at: T(0) }], postmortem_published_at: T(4) }
+  assert.equal(reopenRetryHolds(retry, pm), true)
+  assert.equal(reopenRetryHolds(retry, { ...pm, postmortem_published_at: T(6) }), false)
+  assert.equal(reopenRetryHolds(retry, { ...pm, postmortem_body_last_updated_at: T(6) }), false)
+})
+
+test('R6-4 the latest incident update is found by time, whatever offset Statuspage writes', () => {
+  const inc = { incident_updates: [{ created_at: '2026-12-17T07:10:00Z' }, { created_at: '2026-12-17T02:21:00-05:00' }] }
+  assert.equal(latestPost(inc), '2026-12-17T07:21:00.000Z')
+  assert.equal(latestPost({}), '')
 })

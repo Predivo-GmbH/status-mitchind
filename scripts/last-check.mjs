@@ -23,9 +23,16 @@ export function checkEnd(jobs) {
 /**
  * @param {(path: string) => Promise<object>} get  GitHub API, relative to the repository
  * @param {string} [trigger]  id of the Uptime CI run that started this sync; the list may not show it yet
+ * @param {object} [info]  receives sha: the commit the check's run checked out (the configuration it checked)
  */
-export async function lastCheck(get, trigger) {
-  const latestEnd = async (ids) => Math.max(0, ...await Promise.all(ids.map(async (id) => checkEnd((await get(`/actions/runs/${id}/attempts/1/jobs`)).jobs))))
+export async function lastCheck(get, trigger, info = {}) {
+  const shas = new Map() // check end -> the commit its run checked out
+  const latestEnd = async (ids) => Math.max(0, ...await Promise.all(ids.map(async (id) => {
+    const { jobs } = await get(`/actions/runs/${id}/attempts/1/jobs`)
+    const end = checkEnd(jobs)
+    if (end) shas.set(end, (jobs || []).find((j) => j.head_sha)?.head_sha || '')
+    return end
+  })))
   // No status filter: GitHub filters by the latest attempt. After a long run of failed checks the recent page holds
   // no success, so older pages are read until one does: the hourly sync can still post "still working on it" and
   // retry a failed action. One page beyond that one is read too: pages are in creation order, so a check that
@@ -50,6 +57,7 @@ export async function lastCheck(get, trigger) {
   }
   const end = Math.max(listed, triggered)
   if (!end) throw new Error('no successful Uptime CI check found')
+  info.sha = shas.get(end) || ''
   return end
 }
 
@@ -62,8 +70,9 @@ async function get(path) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const at = await lastCheck(get, process.env.TRIGGER)
-  const out = `end=${new Date(at * 1000).toISOString()}\nat=${at}\n`
+  const info = {}
+  const at = await lastCheck(get, process.env.TRIGGER, info)
+  const out = `end=${new Date(at * 1000).toISOString()}\nat=${at}\nsha=${info.sha}\n`
   console.log(out.trim())
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, out)
 }

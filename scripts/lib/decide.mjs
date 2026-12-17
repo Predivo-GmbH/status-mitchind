@@ -151,6 +151,12 @@ export function undoAction(before, after, now) {
   return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry }
 }
 
+/** Pure: the time of a Statuspage incident's latest update as ISO UTC, or '' when it has none */
+export function latestPost(inc) {
+  const t = Math.max(0, ...(inc?.incident_updates || []).map((u) => Date.parse(u.created_at) || 0))
+  return t ? new Date(t).toISOString() : ''
+}
+
 /**
  * Pure: may a failed reopen still be retried? Only while the incident it would reopen is still resolved
  * on Statuspage and nobody resolved it again or posted on it since the failed attempt (retry.at). `inc` is
@@ -158,7 +164,9 @@ export function undoAction(before, after, now) {
  */
 export function reopenRetryHolds(retry, inc) {
   if (!retry || !inc || (inc.status !== 'resolved' && inc.status !== 'postmortem')) return false
-  const touched = [inc.resolved_at, ...(inc.incident_updates || []).map((u) => u.created_at)].map((t) => Date.parse(t) || 0)
+  // a postmortem is published apart from the incident updates, so its own times count as a touch too
+  const touched = [inc.resolved_at, inc.postmortem_published_at, inc.postmortem_body_last_updated_at,
+    ...(inc.incident_updates || []).map((u) => u.created_at)].map((t) => Date.parse(t) || 0)
   return Math.max(0, ...touched) <= Date.parse(retry.at)
 }
 
