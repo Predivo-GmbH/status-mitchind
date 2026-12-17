@@ -49,8 +49,20 @@ export async function saveState(state, sha) {
   if (r.status !== 200 && r.status !== 201) throw new Error(`could not save ${FILE}: HTTP ${r.status} ${JSON.stringify(r.j).slice(0, 160)}`)
 }
 
-/** Upptime's latest verdict per mapped service: { slug: 'up' | 'down' | 'degraded' } */
-export function verdicts() {
-  const summary = JSON.parse(fs.readFileSync('history/summary.json', 'utf8'))
-  return Object.fromEntries(summary.filter((s) => cfg.components[s.slug]).map((s) => [s.slug, s.status]))
+/**
+ * Upptime's latest verdict per mapped service: { slug: 'up' | 'down' | 'degraded' }
+ * own: true (a sync pinned to one check, CHECK_AT): each verdict comes from history/<slug>.yml, which the check
+ * commits itself together with its code. summary.json follows seconds later, so at the pinned commit it can still
+ * hold the previous result (17.12: "Website is down" at 07:26:21, the summary at 07:26:27). post-update.mjs reads
+ * master unpinned and keeps the summary.
+ */
+export function verdicts({ own = false, read = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+  const summary = JSON.parse(read('history/summary.json'))
+  const mapped = summary.filter((s) => cfg.components[s.slug])
+  if (!own) return Object.fromEntries(mapped.map((s) => [s.slug, s.status]))
+  return Object.fromEntries(mapped.map((s) => {
+    const status = (read(`history/${s.slug}.yml`).match(/^status:\s*(\w+)/m) || [])[1]
+    if (!status) throw new Error(`history/${s.slug}.yml names no status`)
+    return [s.slug, status]
+  }))
 }

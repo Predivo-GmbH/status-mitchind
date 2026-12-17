@@ -65,6 +65,12 @@ export function decide(state, verdicts, now, opts = {}) {
     if (opts.check) s.check = opts.check
     if (failing) s.up = 0; else s.down = 0
     if (counts) { if (failing) s.down += 1; else s.up += 1 }
+    // A REPEATED CHECK STARTS NOTHING NEW (17.12.2026, review of the mitchind port): a check read again must not
+    // undo an update made after it (an incident moved to monitoring or resolved by hand), and must not end a
+    // content hold on the clock alone. A reopen, a relapse and an open at the end of a hold wait for a fresh
+    // check. A failed plain open is still retried at once, and "still working on it" is still posted.
+    const repeat = !!opts.check && !counts
+    let waited = false
 
     // what the service should show: red only after OPEN_AFTER failures, green on the first good check
     let wantComponent = s.component
@@ -84,9 +90,11 @@ export function decide(state, verdicts, now, opts = {}) {
     if (!failing && s.held) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
 
     if (failing && s.down >= OPEN_AFTER) {
-      if (!inc) {
+      const recent = !inc && s.lastResolved && minutes(now, s.lastResolved.at) < REOPEN_WINDOW_MIN
+      if (repeat && ((!inc && (recent || s.held)) || inc?.status === 'monitoring')) {
+        waited = true
+      } else if (!inc) {
         if (s.held) { s.lastHeld = { since: s.held.since, until: now, opened: true }; delete s.held }
-        const recent = s.lastResolved && minutes(now, s.lastResolved.at) < REOPEN_WINDOW_MIN
         actions.push({ type: recent ? 'reopen' : 'open', slug, kind: verdict, id: recent ? s.lastResolved.id : undefined, component: wantComponent, notify: true })
         s.incident = { id: recent ? s.lastResolved.id : null, status: 'investigating', kind: verdict, lastPostAt: now }
         s.lastResolved = null
@@ -109,6 +117,7 @@ export function decide(state, verdicts, now, opts = {}) {
         inc.status = 'monitoring'; inc.lastPostAt = now
       }
     }
+    if (waited) wantComponent = s.component
     // a colour change that no incident action carries (e.g. recovery after a single blip never opened one)
     if (wantComponent !== s.component && !actions.some((a) => a.slug === slug && a.component)) {
       actions.push({ type: 'component', slug, component: wantComponent })

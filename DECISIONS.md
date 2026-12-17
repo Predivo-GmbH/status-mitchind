@@ -18,3 +18,9 @@ Whose: technical, settled.
 - Chosen: copy status-predivo's merged 13.12 code ("one check counts once") as it is, because the same double count opened a false incident here on 17.12 (rsyydy1nrxlg).
 - Alternatives: the larger "every check in order" design (pull requests status-mitchind#32, status-predivo#174, status-leaderanswers#27). Thirteen review rounds kept finding new cases in it, so it is set aside for a simpler later design.
 - Whose: technical, settled.
+
+## 2026-12-17 - review of the port: a repeated check starts nothing new; a pinned sync reads the check's own file
+- Chosen: a check read again (same mark) never reopens, relapses or ends a content hold. Those wait for a fresh check, minutes later. A failed plain open is still retried at once, and "still working on it" is still posted. With CHECK_AT set, each verdict comes from history/<slug>.yml, which the check commits itself; summary.json can still hold the previous result at the pinned commit.
+- Alternatives: no actions at all on a repeated check (a failed open would then wait for the next check); retry every failed action on the same check (a check read again could undo an incident update made after it, or end a hold on the clock alone); remember which action failed (more state for the same result one check later).
+- Accepted: a failed reopen or relapse is retried on the next fresh check, not on the same one. post-update.mjs reads master unpinned and keeps summary.json.
+- Whose: technical, settled.

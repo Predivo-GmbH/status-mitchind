@@ -92,7 +92,8 @@ async function drill() {
 
 // ---- the normal run ---------------------------------------------------------------------------------------
 async function run() {
-  const verdicts = readVerdicts()
+  // pinned to one check: read each verdict from the file that check wrote (summary.json can lag behind it)
+  const verdicts = readVerdicts({ own: !!process.env.CHECK_AT })
   const { state, sha } = DRY ? { state: {}, sha: null } : await loadState()
 
   // reconcile with what a person (or the AI, layer C) did on Statuspage since the last run
