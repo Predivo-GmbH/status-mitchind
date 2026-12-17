@@ -146,3 +146,11 @@ test('the oldest mark ignores unmapped services and is 0 while any record has no
   assert.equal(oldestMark({ website: { check: 5 }, signin: {} }, { website: 'a', signin: 'b' }), 0)
   assert.equal(oldestMark({}, { website: 'a' }), 0)
 })
+
+test('every script parses (incident-sync.mjs is not imported by any test, so a syntax error would only show on GitHub)', async () => {
+  const { spawnSync } = await import('node:child_process')
+  for (const f of ['scripts/incident-sync.mjs', 'scripts/last-check.mjs', 'scripts/post-update.mjs']) {
+    const r = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' })
+    assert.equal(r.status, 0, f + ': ' + r.stderr)
+  }
+})

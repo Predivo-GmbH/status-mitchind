@@ -112,8 +112,8 @@ async function run() {
 
   const now = new Date().toISOString()
   // Which checks are used (decide.mjs plan): a record from before check marks takes only the latest check.
-  const ats = checks.map((c) => c.at).filter(Boolean)
-  const planned = plan(state, ats, now, cfg.components)
+  const read = checks.map((c) => c.at).filter(Boolean)
+  const planned = plan(state, read, now, cfg.components)
   // Every snapshot is read and checked BEFORE anything is decided: a bad one stops the run with nothing done.
   const batch = planned.map((p) => {
     const { dir } = checks.find((c) => c.at === p.check)
@@ -123,7 +123,7 @@ async function run() {
     return { ...p, verdicts, content }
   })
   // The older checks only count: no public action (decide.mjs). A streak is not carried across checks nobody read.
-  let counted = ats.length ? breakGaps(state, ats, cfg.components) : state
+  let counted = read.length ? breakGaps(state, read, cfg.components) : state
   for (const { check, replay, verdicts } of batch.filter((b) => b.replay)) {
     counted = decide(breakMissing(counted, verdicts, cfg.components), verdicts, now, { check, replay }).state
     console.log(`check ${new Date(check * 1000).toISOString()} (catch-up, counted only): ${Object.entries(verdicts).map(([k, v]) => `${k}=${v}`).join(', ')}`)
