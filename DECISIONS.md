@@ -14,3 +14,9 @@ Whose: technical, settled.
 Chosen: the session that found the cause posted nothing to the public page, because it may not publish outside the company. The incident closes by itself (layer A), and the look-back is left to the pending-review row.
 Alternatives: post «Fehlalarm» (rejected: GitHub's runner really got no answer for 5 minutes, and nothing shows that visitors reached the site then, so "no outage" cannot be claimed).
 Whose: technical, settled.
+
+## 2026-12-17 Codex's two findings on #32: every check in order, verdict from the check's own file
+Chosen: (P1) last-check.mjs lists every successful check the runs it reads hold, oldest first (ats); the workflow pins a copy of history/ per check under checks/<end>/ and incident-sync runs decide() once per check in that order, saving state once and stopping at the first failed action. (P2) the verdict of a check is read from history/<slug>.yml, which the check itself commits ("Website is down" at 07:26:21, summary.json only at 07:26:27); summary.json only fills in for a service whose own file names no status.
+Alternatives: (P1) process only the triggering run's check (rejected: the concurrency group drops queued syncs, so a check can still be skipped); one incident-sync run per check in the workflow (rejected: a Statuspage reconcile and a state write per check). (P2) keep summary.json and refuse when it disagrees with the yml (rejected: a disagreement is normal for a few seconds after every status change, the sync would fail for nothing).
+The same change goes to status-predivo (where the 13.12 code came from) and to status-leaderanswers.
+Whose: technical, settled.
