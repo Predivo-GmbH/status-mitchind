@@ -70,10 +70,13 @@ export function decide(state, verdicts, now, opts = {}) {
     // or a reopen window on the clock alone. So it opens, reopens, relapses, recovers and recolours nothing; only
     // "still working on it" is posted. The one exception is a retry: when a public action on this service failed,
     // undoAction() marks the record, and the same check is then judged in full again, timed as the failed attempt.
+    // The mark holds only for that check and only while nobody changed the incident since (a resolution by hand
+    // in between is respected). Quiet reads also neither start nor end a content hold.
     const retry = s.retry
     delete s.retry
-    const quiet = !!opts.check && !counts && !retry
-    const at = retry?.at || now
+    const valid = !!retry && retry.check === opts.check && retry.incident === incidentKey(s.incident)
+    const quiet = !!opts.check && !counts && !valid
+    const at = (valid && retry.at) || now
 
     // what the service should show: red only after OPEN_AFTER failures, green on the first good check
     let wantComponent = s.component
@@ -83,14 +86,14 @@ export function decide(state, verdicts, now, opts = {}) {
     const inc = s.incident
     // The content hold: only before an incident exists, only while no other service fails.
     const alone = failingSlugs.length === 1
-    if (failing && !inc && opts.content?.[slug] && alone) {
+    if (failing && !inc && opts.content?.[slug] && alone && !quiet) {
       s.held = s.held || { since: now }
       if (minutes(now, s.held.since) < CONTENT_HOLD_MIN) {
         actions.push({ type: 'hold', slug, since: s.held.since })
         continue // nothing public: the colour stays, no incident, no email
       }
     }
-    if (!failing && s.held) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
+    if (!failing && s.held && !quiet) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
 
     if (failing && s.down >= OPEN_AFTER) {
       const recent = !inc && s.lastResolved && minutes(at, s.lastResolved.at) < REOPEN_WINDOW_MIN
@@ -137,5 +140,13 @@ export function decide(state, verdicts, now, opts = {}) {
  */
 export function undoAction(before, after, now) {
   if (!before) return undefined
-  return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry: before.retry || { at: now } }
+  const incident = incidentKey(before.incident)
+  const same = before.retry && before.retry.check === after.check && before.retry.incident === incident
+  const retry = same ? before.retry : { at: now, check: after.check, incident }
+  return { ...structuredClone(before), down: after.down, up: after.up, ...(after.check && { check: after.check }), retry }
+}
+
+/** which incident, in which state: a retry is void once this changed (reconciled with Statuspage) */
+function incidentKey(inc) {
+  return inc ? `${inc.id}:${inc.status}` : null
 }

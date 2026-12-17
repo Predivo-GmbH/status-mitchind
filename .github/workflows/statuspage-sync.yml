@@ -60,7 +60,8 @@ jobs:
             rev=$(git rev-list -1 --first-parent --before="$END" FETCH_HEAD)
           fi
           test -n "$rev"
-          git checkout "$rev" -- history
+          # --no-overlay: a file that exists on master but not yet at that check is removed, not read as its result
+          git checkout --no-overlay "$rev" -- history
       # the rules and the guard are tested before every run: an untested change never reaches the page
       - name: Rules and guard (offline tests)
         run: node --test test/*.test.mjs

@@ -25,6 +25,31 @@ test('a failed reopen retried after the window closes is still a reopen', () => 
   assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 1), { check: 6 })), ['reopen'])
 })
 
+test('a fresh check after a failed reopen is timed by itself, so past the window it opens a new incident', () => {
+  const before = resolvedAt(0)
+  const tried = decide(before, { email: 'down' }, T(REOPEN_WINDOW_MIN - 1), { check: 6 })
+  const kept = { email: undoAction(before.email, tried.state.email, T(REOPEN_WINDOW_MIN - 1)) }
+  assert.deepEqual(types(decide(kept, { email: 'down' }, T(REOPEN_WINDOW_MIN + 5), { check: 7 })), ['open'])
+})
+
+test('a retry is void once the incident was changed by hand, e.g. resolved after a failed update', () => {
+  const before = { email: { down: 3, up: 0, component: 'major_outage', incident: { id: 'x', status: 'investigating', kind: 'down', lastPostAt: T(0) }, lastResolved: null, check: 5 } }
+  const tried = decide(before, { email: 'down' }, T(70), { check: 5 })
+  assert.deepEqual(types(tried), ['still'])
+  const kept = { email: undoAction(before.email, tried.state.email, T(70)) }
+  kept.email.incident = null // reconciled: resolved by hand on Statuspage
+  kept.email.lastResolved = { id: 'x', at: T(75) }
+  assert.deepEqual(decide(kept, { email: 'down' }, T(80), { check: 5 }).actions, [])
+})
+
+test('a check read again neither starts nor ends a content hold', () => {
+  const s = { email: { down: 2, up: 0, component: 'operational', incident: null, lastResolved: { id: 'x', at: T(0) }, check: 5 } }
+  const again = decide(s, { email: 'down' }, T(10), { check: 5, content: { email: true } })
+  assert.equal(again.state.email.held, undefined)
+  const held = { email: { ...s.email, down: 0, up: 1, held: { since: T(0) } } }
+  assert.ok(decide(held, { email: 'up' }, T(10), { check: 5 }).state.email.held)
+})
+
 test('a check read again does not pull an incident back out of monitoring, nor turn it red', () => {
   const s = { email: { down: 2, up: 0, component: 'operational', incident: { id: 'x', status: 'monitoring', kind: 'down', lastPostAt: T(10) }, lastResolved: null, check: 5 } }
   const again = decide(s, { email: 'down' }, T(20), { check: 5 })
