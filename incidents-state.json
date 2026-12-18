@@ -1,29 +1,31 @@
 {
   "website": {
-    "down": 1,
+    "down": 2,
     "up": 0,
-    "component": "operational",
-    "incident": null,
-    "lastResolved": {
-      "id": "wq7qn0txjkhz",
-      "at": "2026-12-17T21:22:13.798Z"
+    "component": "major_outage",
+    "incident": {
+      "id": "gx5xb9wkfgj3",
+      "status": "investigating",
+      "kind": "down",
+      "lastPostAt": "2026-12-18T00:01:20.116Z"
     },
+    "lastResolved": null,
     "lastHeld": {
       "since": "2026-12-17T02:13:27.812Z",
       "until": "2026-12-17T02:35:16.754Z",
       "opened": true
     },
-    "check": 1797551684
+    "check": 1797552065
   },
   "signin": {
     "down": 0,
-    "up": 2991,
+    "up": 2992,
     "component": "operational",
     "incident": null,
     "lastResolved": {
       "id": "v5cz83dn3m5h",
       "at": "2026-11-19T03:48:05.826Z"
     },
-    "check": 1797551684
+    "check": 1797552065
   }
 }
