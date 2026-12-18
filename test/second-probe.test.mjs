@@ -1,0 +1,104 @@
+// THE SECOND PROBE (18.12.2026): a check that got no answer at all is asked again from the sync job's runner;
+// when that runner gets the site's normal answer, the failure was the first runner's route and does not count.
+// Run: node --test test/*.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert'
+import fs from 'node:fs'
+import { decide, OPEN_AFTER } from '../scripts/lib/decide.mjs'
+import { wantsSecondProbe, secondProbe } from '../scripts/lib/second-probe.mjs'
+
+const T0 = Date.parse('2026-12-18T13:37:00Z')
+const at = (min) => new Date(T0 + min * 60000).toISOString()
+const check = (min) => T0 + min * 60000
+// steps: [minute, website verdict, second probe answered?]
+const run = (steps, start = {}) => {
+  let state = start; const log = []
+  for (const [min, v, answered] of steps) {
+    const r = decide(state, { website: v, signin: 'up' }, at(min), { check: check(min), unconfirmed: answered ? { website: true } : {} })
+    state = r.state; log.push(...r.actions.map((a) => ({ min, ...a })))
+  }
+  return { state, log }
+}
+const opens = (log) => log.filter((a) => a.type === 'open' || a.type === 'reopen')
+const pub = (log) => log.filter((a) => a.type !== 'unconfirmed')
+
+test('18.12.2026 13:37-13:48: three no-answer checks the second probe contradicts open nothing', () => {
+  const { state, log } = run([[0, 'down', true], [7, 'down', true], [11, 'down', true]])
+  assert.equal(opens(log).length, 0, 'no public incident, no email')
+  assert.deepEqual(pub(log), [], 'nothing public at all, not even a colour')
+  assert.equal(state.website.down, 0)
+  assert.equal(state.website.component, 'operational')
+  assert.equal(state.website.check, check(11), 'each check is marked as read')
+})
+
+test('a real outage: the second probe gets no answer either, so the incident opens as before', () => {
+  const { log } = run([[0, 'down', false], [5, 'down', false]])
+  assert.equal(OPEN_AFTER, 2)
+  assert.deepEqual(opens(log).map((a) => [a.min, a.type, a.notify]), [[5, 'open', true]])
+})
+
+test('a contradicted check ends a failure streak: two confirmed failures must again be in a row', () => {
+  const { log } = run([[0, 'down', false], [5, 'down', true], [10, 'down', false], [15, 'down', false]])
+  assert.deepEqual(opens(log).map((a) => a.min), [15])
+})
+
+test('reading a counted check again with a contradicting probe changes nothing', () => {
+  const first = run([[0, 'down', false]])
+  const again = decide(first.state, { website: 'down', signin: 'up' }, at(1), { check: check(0), unconfirmed: { website: true } })
+  assert.equal(again.state.website.down, 1, 'the count of that check stays')
+  assert.deepEqual(pub(again.actions), [])
+})
+
+test('an open incident is left as it is: no step towards monitoring or resolving, no relapse', () => {
+  const opened = run([[0, 'down', false], [5, 'down', false]])
+  const id = 'inc1'; opened.state.website.incident.id = id
+  const { state, log } = run([[10, 'down', true], [15, 'down', true], [20, 'down', true], [25, 'down', true]], opened.state)
+  assert.deepEqual(pub(log), [])
+  assert.equal(state.website.incident.id, id)
+  assert.equal(state.website.incident.status, 'investigating')
+})
+
+test('a good check is never affected, and the flag only works on a failure', () => {
+  const r = decide({}, { website: 'up' }, at(0), { check: check(0), unconfirmed: { website: true } })
+  assert.equal(r.state.website.up, 1)
+  assert.ok(!r.actions.some((a) => a.type === 'unconfirmed'))
+})
+
+test('only a failure with NO answer of a service with a second probe is asked again', () => {
+  const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
+  assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')
+  assert.equal(wantsSecondProbe('website', 'down', 0, cfg), true, 'HTTP 0')
+  assert.equal(wantsSecondProbe('website', 'down', 503, cfg), false, 'an error code is an answer')
+  assert.equal(wantsSecondProbe('website', 'down', 200, cfg), false, 'a content failure is an answer')
+  assert.equal(wantsSecondProbe('website', 'up', null, cfg), false)
+  assert.equal(wantsSecondProbe('signin', 'down', null, cfg), false, 'no second probe configured')
+  assert.equal(wantsSecondProbe('website', 'down', null, {}), false)
+})
+
+test('secondProbe: only the normal code with the check word counts as an answer; it never throws', async () => {
+  const probe = { url: 'https://mitchind.ch/', codes: [200], text: 'mitchind' }
+  const fake = (status, body) => async () => ({ status, text: async () => body })
+  assert.equal(await secondProbe(probe, { fetchImpl: fake(200, '<title>mitchind</title>') }), true)
+  assert.equal(await secondProbe(probe, { fetchImpl: fake(200, 'parked domain') }), false, 'a host page without our word')
+  assert.equal(await secondProbe(probe, { fetchImpl: fake(503, 'mitchind') }), false)
+  assert.equal(await secondProbe(probe, { fetchImpl: async () => { throw new Error('timeout') } }), false)
+  assert.equal(await secondProbe({ url: 'https://x/' }, { fetchImpl: fake(200, '') }), true, 'default: 200, no word')
+})
+
+test('statuspage.json: the website second probe asks the same URL for the same word as Upptime', () => {
+  const cfg = JSON.parse(fs.readFileSync(new URL('../statuspage.json', import.meta.url), 'utf8'))
+  const rc = fs.readFileSync(new URL('../.upptimerc.yml', import.meta.url), 'utf8')
+  const p = cfg.second_probe?.website
+  assert.ok(p, 'statuspage.json has second_probe.website')
+  const site = rc.split(/\n\s*-\s+name:/).find((b) => /\n\s*slug:\s*website\s*\n/.test(b))
+  assert.ok(site, '.upptimerc.yml lists the website')
+  assert.equal(p.url, (site.match(/\n\s*url:\s*(\S+)/) || [])[1])
+  assert.equal(p.text, (site.match(/__dangerous__body_down_if_text_missing:\s*"([^"]+)"/) || [])[1])
+  for (const slug of Object.keys(cfg.second_probe)) assert.ok(cfg.components[slug], `${slug} is a component`)
+})
+
+test('incident-sync hands the second probe result to the rules', () => {
+  const src = fs.readFileSync(new URL('../scripts/incident-sync.mjs', import.meta.url), 'utf8')
+  assert.match(src, /wantsSecondProbe\(slug, v, lastCode\(slug\), cfg\)/)
+  assert.match(src, /decide\(state, verdicts, now, \{ content, check, unconfirmed \}\)/)
+})

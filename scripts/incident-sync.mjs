@@ -17,6 +17,7 @@ import fs from 'fs'
 import { decide, contentFailure, undoAction, latestPost } from './lib/decide.mjs'
 import { guard, compose, TEMPLATES } from './lib/guard.mjs'
 import { cfg, sp, loadState, saveState, verdicts as readVerdicts } from './lib/io.mjs'
+import { wantsSecondProbe, secondProbe } from './lib/second-probe.mjs'
 
 /** The HTTP code Upptime recorded for a service (history/<slug>.yml, "code: 200"), or null. */
 function lastCode(slug) {
@@ -46,6 +47,7 @@ async function apply(a, componentId, opts = {}) {
   const components = a.component && componentId ? { [componentId]: a.component } : undefined
   const notify = DRILL ? false : !!a.notify
   if (a.type === 'hold') { console.log(`  hold ${a.slug}: answers normally but the check words are missing, since ${a.since} - nothing public yet`); return null }
+  if (a.type === 'unconfirmed') { console.log(`  unconfirmed ${a.slug}: the check got no answer, the second probe got the normal one - the check's runner route, not counted`); return null }
   if (DRY) { console.log('  would', a.type, a.slug, a.component || '', notify ? '(email)' : '', body ? `\n    ${body.replace(/\n/g, '\n    ')}` : ''); return a.id || 'dry-run-id' }
   if (a.type === 'component') { await sp('PATCH', `/components/${componentId}`, { component: { status: a.component } }); return null }
   if (a.type === 'open') {
@@ -113,7 +115,15 @@ async function run() {
   // when the check behind these verdicts ended; the workflow pins history/ to that moment
   const check = Number(process.env.CHECK_AT) || undefined
   if (!check && !DRY) throw new Error('CHECK_AT is missing: without it one check could be counted twice')
-  const { state: next, actions } = decide(state, verdicts, now, { content, check })
+  // a failure with no answer at all is asked again from this runner (scripts/lib/second-probe.mjs)
+  const unconfirmed = {}
+  for (const [slug, v] of Object.entries(verdicts)) {
+    if (!wantsSecondProbe(slug, v, lastCode(slug), cfg)) continue
+    const answered = await secondProbe(cfg.second_probe[slug])
+    console.log(`second probe ${slug}: ${answered ? 'normal answer - the failure is not counted' : 'no normal answer - the failure stands'}`)
+    if (answered) unconfirmed[slug] = true
+  }
+  const { state: next, actions } = decide(state, verdicts, now, { content, check, unconfirmed })
   console.log(`verdicts: ${Object.entries(verdicts).map(([k, v]) => `${k}=${v}`).join(', ')} | actions: ${actions.map((a) => `${a.type}:${a.slug}`).join(', ') || 'none'}`)
   // Save what was done even when an action fails halfway: otherwise the next run would not know an
   // incident is already open and would open a second one.

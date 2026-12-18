@@ -4,6 +4,8 @@
 //
 // Rules (Playbook docs/PLAN-self-healing-status-page-2026-10-01.md, section 3A; Roger 2026-10-01):
 //   - a service counts as failing only after 2 failed checks in a row (one blip does nothing);
+//     a check that got no answer at all counts only if a second probe from another runner gets none either
+//     (18.12.2026, second-probe.mjs);
 //   - then ONE incident opens (or the last one reopens if it closed less than 60 min ago), and
 //     subscribers are emailed;
 //   - while it fails and nobody has posted for 60 min, a fixed "still working on it" line goes up;
@@ -42,6 +44,8 @@ export function contentFailure(slug, verdict, code, cfg) {
  * @param {string} now        ISO time of this run
  * @param {object} [opts]     { content: { [slug]: true } } - this run's failure of slug is a content failure
  *                            { check: number } - when the Uptime CI run that produced the verdicts ended
+ *                            { unconfirmed: { [slug]: true } } - this run's failure of slug got no answer, but the
+ *                            second probe got the normal one (see second-probe.mjs): it does not count
  * @returns {{ state: object, actions: object[] }}
  */
 export function decide(state, verdicts, now, opts = {}) {
@@ -63,6 +67,15 @@ export function decide(state, verdicts, now, opts = {}) {
     const contradicts = failing ? s.up > 0 : s.down > 0
     const counts = !opts.check || (s.check ? opts.check > s.check : !known || contradicts)
     if (opts.check) s.check = opts.check
+    // A FAILURE THE SECOND PROBE CONTRADICTS IS NO FAILURE (18.12.2026, scripts/lib/second-probe.mjs). The first
+    // runner got no answer, the sync job's runner got the site's normal answer: the fault was that runner's route.
+    // The check is marked as read, a failure streak ends (the site answered), and nothing public happens: no
+    // incident, no colour, no email, and an incident already open is left as it is (no step towards resolving).
+    if (failing && opts.unconfirmed?.[slug]) {
+      if (counts) s.down = 0
+      actions.push({ type: 'unconfirmed', slug })
+      continue
+    }
     if (failing) s.up = 0; else s.down = 0
     if (counts) { if (failing) s.down += 1; else s.up += 1 }
     // A CHECK READ AGAIN IS QUIET (17.12.2026, review of the mitchind port). It must not undo an update made after
