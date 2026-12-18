@@ -96,6 +96,16 @@ async function drill() {
 async function run() {
   // pinned to one check: read each verdict from the file that check wrote (summary.json can lag behind it)
   const verdicts = readVerdicts({ own: !!process.env.CHECK_AT })
+  // a failure with no answer at all is asked again from this runner (scripts/lib/second-probe.mjs). First, so its
+  // wait of up to 20 s lies before the state, Statuspage and the clock are read. Whether the answer counts is
+  // decide()'s business (a check read again keeps its first decision), so only the answer is logged here.
+  const unconfirmed = {}
+  for (const [slug, v] of Object.entries(verdicts)) {
+    if (!wantsSecondProbe(slug, v, lastCode(slug), cfg)) continue
+    const answered = await secondProbe(cfg.second_probe[slug])
+    console.log(`second probe ${slug}: ${answered ? 'normal answer' : 'no normal answer'}`)
+    if (answered) unconfirmed[slug] = true
+  }
   const { state, sha } = DRY ? { state: {}, sha: null } : await loadState()
 
   // reconcile with what a person (or the AI, layer C) did on Statuspage since the last run
@@ -115,14 +125,6 @@ async function run() {
   // when the check behind these verdicts ended; the workflow pins history/ to that moment
   const check = Number(process.env.CHECK_AT) || undefined
   if (!check && !DRY) throw new Error('CHECK_AT is missing: without it one check could be counted twice')
-  // a failure with no answer at all is asked again from this runner (scripts/lib/second-probe.mjs)
-  const unconfirmed = {}
-  for (const [slug, v] of Object.entries(verdicts)) {
-    if (!wantsSecondProbe(slug, v, lastCode(slug), cfg)) continue
-    const answered = await secondProbe(cfg.second_probe[slug])
-    console.log(`second probe ${slug}: ${answered ? 'normal answer - the failure is not counted' : 'no normal answer - the failure stands'}`)
-    if (answered) unconfirmed[slug] = true
-  }
   const { state: next, actions } = decide(state, verdicts, now, { content, check, unconfirmed })
   console.log(`verdicts: ${Object.entries(verdicts).map(([k, v]) => `${k}=${v}`).join(', ')} | actions: ${actions.map((a) => `${a.type}:${a.slug}`).join(', ') || 'none'}`)
   // Save what was done even when an action fails halfway: otherwise the next run would not know an

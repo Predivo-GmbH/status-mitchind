@@ -104,6 +104,16 @@ test('the hourly re-read of a counted failure stays counted, even if its own pro
   assert.ok(!again.actions.some((a) => a.type === 'unconfirmed'))
 })
 
+test('a re-read keeps the contradiction for another service\'s content hold too', () => {
+  // signin held since 0; at 5 only the website is read (no answer, contradicted); the same check read again with a
+  // failing probe, now with signin's missing-word failure counting: the website must not end signin's hold
+  let s = decide({}, { website: 'up', signin: 'down' }, at(0), { check: check(0), content: { signin: true } }).state
+  s = decide(s, { website: 'down' }, at(5), { check: check(5), unconfirmed: { website: true } }).state
+  const again = decide(s, { website: 'down', signin: 'down' }, at(6), { check: check(5), content: { signin: true }, unconfirmed: {} })
+  assert.equal(opens(again.actions).length, 0, JSON.stringify(again.actions))
+  assert.ok(again.state.signin.held, 'signin stays held')
+})
+
 test('only a failure with NO answer of a service with a second probe is asked again', () => {
   const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
   assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')
@@ -141,4 +151,5 @@ test('incident-sync hands the second probe result to the rules', () => {
   const src = fs.readFileSync(new URL('../scripts/incident-sync.mjs', import.meta.url), 'utf8')
   assert.match(src, /wantsSecondProbe\(slug, v, lastCode\(slug\), cfg\)/)
   assert.match(src, /decide\(state, verdicts, now, \{ content, check, unconfirmed \}\)/)
+  assert.ok(src.indexOf('await secondProbe(') < src.indexOf('await loadState()'), 'the probe waits before state, Statuspage and the clock are read')
 })

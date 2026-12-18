@@ -51,8 +51,10 @@ export function contentFailure(slug, verdict, code, cfg) {
 export function decide(state, verdicts, now, opts = {}) {
   const next = structuredClone(state || {})
   const actions = []
-  // a failure the second probe contradicted is no failure, also for the content hold's "alone"
-  const failingSlugs = Object.entries(verdicts).filter(([k, v]) => v !== 'up' && !opts.unconfirmed?.[k]).map(([k]) => k)
+  // a failure the second probe contradicted is no failure, also for another service's content hold ("alone");
+  // decided once per service from the stored state, so the hold and the service's own rule agree
+  const unconfirmedNow = Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k, isUnconfirmed(state?.[k], v, k, opts)]))
+  const failingSlugs = Object.entries(verdicts).filter(([k, v]) => v !== 'up' && !unconfirmedNow[k]).map(([k]) => k)
   for (const [slug, verdict] of Object.entries(verdicts)) {
     const known = !!next[slug]
     if (!COMPONENT[verdict]) throw new Error(`unknown verdict "${verdict}" for ${slug}`)
@@ -75,8 +77,7 @@ export function decide(state, verdicts, now, opts = {}) {
     // The second probe also saw the check word, so a content hold ends as on a good check.
     // The FIRST read of a check decides: the hourly re-read may probe again and get another answer, and must not
     // turn the same check into a counted failure (s.unconfirmed holds the check the second probe contradicted).
-    const unconfirmed = failing && (counts ? !!opts.unconfirmed?.[slug] : !!opts.check && s.unconfirmed === opts.check)
-    if (unconfirmed) {
+    if (unconfirmedNow[slug]) {
       if (counts) {
         s.down = 0
         if (opts.check) s.unconfirmed = opts.check
@@ -153,6 +154,18 @@ export function decide(state, verdicts, now, opts = {}) {
     s.component = wantComponent
   }
   return { state: next, actions }
+}
+
+/**
+ * Pure: is this result of a service a failure the second probe contradicted? s = the service's stored state before
+ * this run. A check read for the first time takes this run's probe (opts.unconfirmed); a check read again keeps
+ * what its first read decided (s.unconfirmed), whatever the probe answers now. Mirrors the counting in decide().
+ */
+export function isUnconfirmed(s, verdict, slug, opts = {}) {
+  if (verdict === 'up') return false
+  if (opts.check && s?.check > opts.check) return false
+  const counts = !opts.check || (s?.check ? opts.check > s.check : !s || s.up > 0)
+  return counts ? !!opts.unconfirmed?.[slug] : !!opts.check && s.unconfirmed === opts.check
 }
 
 /**
