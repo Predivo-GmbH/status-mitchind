@@ -135,6 +135,19 @@ test('an older check read for the first time after a newer one: its contradicted
   assert.ok(r.state.signin.held, 'signin stays held')
 })
 
+test('a contradiction first seen on an older check read out of order is kept for its re-read', () => {
+  // Codex round 5: signin hold at 1, website-only good at 3, website-only check 2 contradicted, re-read of 2 with both
+  let s = decide({}, { website: 'up', signin: 'down' }, at(1), { check: check(1), content: { signin: true } }).state
+  s = decide(s, { website: 'up' }, at(3), { check: check(3) }).state
+  s = decide(s, { website: 'down' }, at(4), { check: check(2), unconfirmed: { website: true } }).state
+  assert.deepEqual(s.website.unconfirmed, [check(2)])
+  assert.equal(s.website.check, check(3), 'the check mark is not rewound')
+  assert.equal(s.website.up, 2, 'the streak is untouched (good at 1 and 3)')
+  const r = decide(s, { website: 'down', signin: 'down' }, at(12), { check: check(2), content: { signin: true }, unconfirmed: {} })
+  assert.equal(opens(r.actions).length, 0, JSON.stringify(r.actions))
+  assert.ok(r.state.signin.held)
+})
+
 test('only a failure with NO answer of a service with a second probe is asked again', () => {
   const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
   assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')

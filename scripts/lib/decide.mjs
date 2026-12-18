@@ -67,7 +67,11 @@ export function decide(state, verdicts, now, opts = {}) {
     // subscribers were emailed about services that had already answered again. A record written before this
     // rule carries no check: what it reads first it may already have counted, so it only takes over the mark.
     // Results older than the ones already counted change nothing.
-    if (opts.check && s.check > opts.check) continue
+    // (an older check read out of order still keeps a contradiction it shows for the first time, for later re-reads)
+    if (opts.check && s.check > opts.check) {
+      if (failing && opts.unconfirmed?.[slug]) s.unconfirmed = keepUnconfirmed(s.unconfirmed, opts.check)
+      continue
+    }
     // (a verdict that contradicts such a record's streak was certainly not counted yet)
     const contradicts = failing ? s.up > 0 : s.down > 0
     const counts = !opts.check || (s.check ? opts.check > s.check : !known || contradicts)
@@ -82,7 +86,7 @@ export function decide(state, verdicts, now, opts = {}) {
     if (unconfirmedNow[slug]) {
       if (counts) {
         s.down = 0
-        if (opts.check) s.unconfirmed = [...(Array.isArray(s.unconfirmed) ? s.unconfirmed : []), opts.check].slice(-UNCONFIRMED_KEPT)
+        if (opts.check) s.unconfirmed = keepUnconfirmed(s.unconfirmed, opts.check)
         if (s.held) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
       }
       actions.push({ type: 'unconfirmed', slug })
@@ -174,6 +178,7 @@ export function isUnconfirmed(s, verdict, slug, opts = {}) {
 
 /** How many contradicted checks a service keeps (the hourly re-read reaches back one check, rarely more). */
 export const UNCONFIRMED_KEPT = 10
+const keepUnconfirmed = (list, check) => [...new Set([...(Array.isArray(list) ? list : []), check])].sort((a, b) => a - b).slice(-UNCONFIRMED_KEPT)
 
 /**
  * Pure: what is kept for a service whose public action failed: the incident as it was, so the next fresh check
