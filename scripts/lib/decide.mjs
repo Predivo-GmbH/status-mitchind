@@ -51,10 +51,12 @@ export function contentFailure(slug, verdict, code, cfg) {
 export function decide(state, verdicts, now, opts = {}) {
   const next = structuredClone(state || {})
   const actions = []
-  // a failure the second probe contradicted is no failure, also for another service's content hold ("alone");
-  // decided once per service from the stored state, so the hold and the service's own rule agree
+  // a failure the second probe contradicted is no failure, also for another service's content hold ("alone").
+  // The service's own counting takes the first read's decision (isUnconfirmed); for "alone" a failure is left out
+  // when that decision OR this run's probe contradicts it: either way the site answered, and leaving it out only
+  // keeps another service's hold, it never opens anything (also for an older check read out of order).
   const unconfirmedNow = Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k, isUnconfirmed(state?.[k], v, k, opts)]))
-  const failingSlugs = Object.entries(verdicts).filter(([k, v]) => v !== 'up' && !unconfirmedNow[k]).map(([k]) => k)
+  const failingSlugs = Object.entries(verdicts).filter(([k, v]) => v !== 'up' && !unconfirmedNow[k] && !opts.unconfirmed?.[k]).map(([k]) => k)
   for (const [slug, verdict] of Object.entries(verdicts)) {
     const known = !!next[slug]
     if (!COMPONENT[verdict]) throw new Error(`unknown verdict "${verdict}" for ${slug}`)

@@ -126,6 +126,15 @@ test('an older contradicted check read again after newer ones still does not end
   assert.deepEqual(again.state.website.unconfirmed, [check(5), check(12)])
 })
 
+test('an older check read for the first time after a newer one: its contradicted failure does not end a hold', () => {
+  // Codex round 4: signin hold at check 1, website-only good at 3, then check 2 with a contradicted website failure
+  let s = decide({}, { website: 'up', signin: 'down' }, at(1), { check: check(1), content: { signin: true } }).state
+  s = decide(s, { website: 'up' }, at(3), { check: check(3) }).state
+  const r = decide(s, { website: 'down', signin: 'down' }, at(12), { check: check(2), content: { signin: true }, unconfirmed: { website: true } })
+  assert.equal(opens(r.actions).length, 0, JSON.stringify(r.actions))
+  assert.ok(r.state.signin.held, 'signin stays held')
+})
+
 test('only a failure with NO answer of a service with a second probe is asked again', () => {
   const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
   assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')
