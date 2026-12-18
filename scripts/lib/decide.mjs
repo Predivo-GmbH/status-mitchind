@@ -76,11 +76,11 @@ export function decide(state, verdicts, now, opts = {}) {
     // incident, no colour, no email, and an incident already open is left as it is (no step towards resolving).
     // The second probe also saw the check word, so a content hold ends as on a good check.
     // The FIRST read of a check decides: the hourly re-read may probe again and get another answer, and must not
-    // turn the same check into a counted failure (s.unconfirmed holds the check the second probe contradicted).
+    // turn the same check into a counted failure (s.unconfirmed holds the last checks the second probe contradicted).
     if (unconfirmedNow[slug]) {
       if (counts) {
         s.down = 0
-        if (opts.check) s.unconfirmed = opts.check
+        if (opts.check) s.unconfirmed = [...(Array.isArray(s.unconfirmed) ? s.unconfirmed : []), opts.check].slice(-UNCONFIRMED_KEPT)
         if (s.held) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
       }
       actions.push({ type: 'unconfirmed', slug })
@@ -163,10 +163,15 @@ export function decide(state, verdicts, now, opts = {}) {
  */
 export function isUnconfirmed(s, verdict, slug, opts = {}) {
   if (verdict === 'up') return false
-  if (opts.check && s?.check > opts.check) return false
+  // a check read before keeps its first decision, also when newer checks have been counted since
+  const stored = !!opts.check && Array.isArray(s?.unconfirmed) && s.unconfirmed.includes(opts.check)
+  if (opts.check && s?.check > opts.check) return stored
   const counts = !opts.check || (s?.check ? opts.check > s.check : !s || s.up > 0)
-  return counts ? !!opts.unconfirmed?.[slug] : !!opts.check && s.unconfirmed === opts.check
+  return counts ? !!opts.unconfirmed?.[slug] : stored
 }
+
+/** How many contradicted checks a service keeps (the hourly re-read reaches back one check, rarely more). */
+export const UNCONFIRMED_KEPT = 10
 
 /**
  * Pure: what is kept for a service whose public action failed: the incident as it was, so the next fresh check

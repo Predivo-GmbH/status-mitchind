@@ -114,6 +114,18 @@ test('a re-read keeps the contradiction for another service\'s content hold too'
   assert.ok(again.state.signin.held, 'signin stays held')
 })
 
+test('an older contradicted check read again after newer ones still does not end another service\'s hold', () => {
+  // Codex round 3: signin hold at check 1, website-only contradicted at 5, website-only good at 10, reread of 5
+  let s = decide({}, { website: 'up', signin: 'down' }, at(1), { check: check(1), content: { signin: true } }).state
+  s = decide(s, { website: 'down' }, at(5), { check: check(5), unconfirmed: { website: true } }).state
+  s = decide(s, { website: 'up' }, at(10), { check: check(10) }).state
+  s = decide(s, { website: 'down' }, at(12), { check: check(12), unconfirmed: { website: true } }).state
+  const again = decide(s, { website: 'down', signin: 'down' }, at(13), { check: check(5), content: { signin: true }, unconfirmed: {} })
+  assert.equal(opens(again.actions).length, 0, JSON.stringify(again.actions))
+  assert.ok(again.state.signin.held, 'signin stays held')
+  assert.deepEqual(again.state.website.unconfirmed, [check(5), check(12)])
+})
+
 test('only a failure with NO answer of a service with a second probe is asked again', () => {
   const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
   assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')
