@@ -51,7 +51,8 @@ export function contentFailure(slug, verdict, code, cfg) {
 export function decide(state, verdicts, now, opts = {}) {
   const next = structuredClone(state || {})
   const actions = []
-  const failingSlugs = Object.entries(verdicts).filter(([, v]) => v !== 'up').map(([k]) => k)
+  // a failure the second probe contradicted is no failure, also for the content hold's "alone"
+  const failingSlugs = Object.entries(verdicts).filter(([k, v]) => v !== 'up' && !opts.unconfirmed?.[k]).map(([k]) => k)
   for (const [slug, verdict] of Object.entries(verdicts)) {
     const known = !!next[slug]
     if (!COMPONENT[verdict]) throw new Error(`unknown verdict "${verdict}" for ${slug}`)

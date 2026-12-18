@@ -64,6 +64,12 @@ test('a good check is never affected, and the flag only works on a failure', () 
   assert.ok(!r.actions.some((a) => a.type === 'unconfirmed'))
 })
 
+test('a contradicted website failure does not end the content hold of another service', () => {
+  const r = decide({}, { website: 'down', signin: 'down' }, at(0), { check: check(0), content: { signin: true }, unconfirmed: { website: true } })
+  assert.ok(r.actions.some((a) => a.type === 'hold' && a.slug === 'signin'), JSON.stringify(r.actions))
+  assert.ok(r.state.signin.held)
+})
+
 test('only a failure with NO answer of a service with a second probe is asked again', () => {
   const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
   assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')
