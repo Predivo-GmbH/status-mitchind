@@ -1,6 +1,6 @@
 {
   "website": {
-    "down": 2,
+    "down": 3,
     "up": 0,
     "component": "major_outage",
     "incident": {
@@ -15,17 +15,17 @@
       "until": "2026-12-17T02:35:16.754Z",
       "opened": true
     },
-    "check": 1797567532
+    "check": 1797568064
   },
   "signin": {
     "down": 0,
-    "up": 3020,
+    "up": 3021,
     "component": "operational",
     "incident": null,
     "lastResolved": {
       "id": "v5cz83dn3m5h",
       "at": "2026-11-19T03:48:05.826Z"
     },
-    "check": 1797567532
+    "check": 1797568064
   }
 }
