@@ -70,6 +70,40 @@ test('a contradicted website failure does not end the content hold of another se
   assert.ok(r.state.signin.held)
 })
 
+test('a contradicted failure ends a content hold: a new missing-word failure gets its full hold again', () => {
+  let s = decide({}, { website: 'down', signin: 'up' }, at(0), { check: check(0), content: { website: true } }).state
+  assert.equal(s.website.held.since, at(0))
+  s = decide(s, { website: 'down', signin: 'up' }, at(20), { check: check(20), unconfirmed: { website: true } }).state
+  assert.ok(!s.website.held, 'the hold ended')
+  assert.deepEqual(s.website.lastHeld, { since: at(0), until: at(20) })
+  const log = []
+  for (const m of [25, 30, 50]) {
+    const r = decide(s, { website: 'down', signin: 'up' }, at(m), { check: check(m), content: { website: true } })
+    s = r.state; log.push(...r.actions.map((a) => ({ m, ...a })))
+  }
+  assert.equal(opens(log).length, 0, 'still inside the new 30-minute hold')
+  assert.equal(s.website.held.since, at(25))
+})
+
+test('the hourly re-read of a contradicted check keeps it contradicted, whatever its own probe answers', () => {
+  const opened = run([[0, 'down', false], [5, 'down', false]])
+  opened.state.website.incident.id = 'inc1'
+  let { state } = run([[10, 'up'], [15, 'up'], [20, 'down', true]], opened.state)
+  assert.equal(state.website.up, 2)
+  const again = decide(state, { website: 'down', signin: 'up' }, at(21), { check: check(20), unconfirmed: {} })
+  assert.deepEqual(pub(again.actions), [], 'nothing public')
+  assert.equal(again.state.website.up, 2, 'the recovery streak stays')
+  const next = decide(again.state, { website: 'up', signin: 'up' }, at(25), { check: check(25) })
+  assert.ok(next.actions.some((a) => a.type === 'resolve'), JSON.stringify(next.actions))
+})
+
+test('the hourly re-read of a counted failure stays counted, even if its own probe now gets an answer', () => {
+  const first = run([[0, 'down', false]])
+  const again = decide(first.state, { website: 'down', signin: 'up' }, at(1), { check: check(0), unconfirmed: { website: true } })
+  assert.equal(again.state.website.down, 1)
+  assert.ok(!again.actions.some((a) => a.type === 'unconfirmed'))
+})
+
 test('only a failure with NO answer of a service with a second probe is asked again', () => {
   const cfg = { second_probe: { website: { url: 'https://mitchind.ch/' } } }
   assert.equal(wantsSecondProbe('website', 'down', null, cfg), true, 'no code recorded')

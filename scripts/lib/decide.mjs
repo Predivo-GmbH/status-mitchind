@@ -72,8 +72,16 @@ export function decide(state, verdicts, now, opts = {}) {
     // runner got no answer, the sync job's runner got the site's normal answer: the fault was that runner's route.
     // The check is marked as read, a failure streak ends (the site answered), and nothing public happens: no
     // incident, no colour, no email, and an incident already open is left as it is (no step towards resolving).
-    if (failing && opts.unconfirmed?.[slug]) {
-      if (counts) s.down = 0
+    // The second probe also saw the check word, so a content hold ends as on a good check.
+    // The FIRST read of a check decides: the hourly re-read may probe again and get another answer, and must not
+    // turn the same check into a counted failure (s.unconfirmed holds the check the second probe contradicted).
+    const unconfirmed = failing && (counts ? !!opts.unconfirmed?.[slug] : !!opts.check && s.unconfirmed === opts.check)
+    if (unconfirmed) {
+      if (counts) {
+        s.down = 0
+        if (opts.check) s.unconfirmed = opts.check
+        if (s.held) { s.lastHeld = { since: s.held.since, until: now }; delete s.held }
+      }
       actions.push({ type: 'unconfirmed', slug })
       continue
     }
