@@ -15,6 +15,7 @@
   },
   "false_alarms": {
     "gx5xb9wkfgj3": "18.12.2026 from 00:01 UTC, website: every attempt from the GitHub runner got no answer (HTTP 0, curl timeout), the prober route fault of 17-18.12.2026; the look back on the page already says false alarm",
-    "tnsyxr5hrxf0": "18.12.2026 from 04:19 UTC, website: every attempt from the GitHub runner got no answer (HTTP 0, curl timeout) while predivo.ch on the same web server answered 200 in about 1 s to other runners (status-predivo runs 50222074203, 50223441641); prober route fault, not an outage"
+    "tnsyxr5hrxf0": "18.12.2026 from 04:19 UTC, website: every attempt from the GitHub runner got no answer (HTTP 0, curl timeout) while predivo.ch on the same web server answered 200 in about 1 s to other runners (status-predivo runs 50222074203, 50223441641); prober route fault, not an outage",
+    "13wjcbw9ydqx": "18.12.2026 from 13:49 UTC, website: every attempt from GitHub runners in AWS us-west-2 got no answer (HTTP 0, curl timeout; Uptime CI runs 50303193978, 50306636084, 50307750266) while Azure runners reached mitchind.ch at 13:24, 13:30 and 13:50 and predivo.ch on the same web server answered at 13:41 and 13:47 (status-predivo runs 50307301003, 50308303774); prober route fault, not an outage"
   }
 }
