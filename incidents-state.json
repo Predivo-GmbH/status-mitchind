@@ -1,13 +1,13 @@
 {
   "website": {
-    "down": 2,
-    "up": 0,
-    "component": "major_outage",
+    "down": 0,
+    "up": 1,
+    "component": "operational",
     "incident": {
       "id": "kpwlv4c3rs4p",
-      "status": "investigating",
+      "status": "monitoring",
       "kind": "down",
-      "lastPostAt": "2026-12-18T16:01:32.515Z"
+      "lastPostAt": "2026-12-18T16:05:20.513Z"
     },
     "lastResolved": null,
     "lastHeld": {
@@ -15,17 +15,17 @@
       "until": "2026-12-17T02:35:16.754Z",
       "opened": true
     },
-    "check": 1797609649
+    "check": 1797609898
   },
   "signin": {
     "down": 0,
-    "up": 3109,
+    "up": 3110,
     "component": "operational",
     "incident": null,
     "lastResolved": {
       "id": "v5cz83dn3m5h",
       "at": "2026-11-19T03:48:05.826Z"
     },
-    "check": 1797609649
+    "check": 1797609898
   }
 }
