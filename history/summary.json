@@ -6,22 +6,21 @@
     "slug": "website",
     "status": "down",
     "uptime": "99.37%",
-    "uptimeDay": "94.97%",
-    "uptimeWeek": "95.32%",
+    "uptimeDay": "94.81%",
+    "uptimeWeek": "95.31%",
     "uptimeMonth": "98.92%",
     "uptimeYear": "99.37%",
     "time": 948,
     "timeDay": 916,
-    "timeWeek": 950,
+    "timeWeek": 949,
     "timeMonth": 954,
     "timeYear": 948,
     "dailyMinutesDown": {
-      "2026-12-16": 2,
       "2026-12-17": 85,
       "2026-12-18": 115,
       "2026-12-19": 105,
       "2026-12-20": 104,
-      "2026-12-21": 64
+      "2026-12-21": 66
     }
   },
   {
