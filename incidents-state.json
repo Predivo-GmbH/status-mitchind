@@ -1,6 +1,6 @@
 {
   "website": {
-    "down": 1,
+    "down": 0,
     "up": 0,
     "component": "operational",
     "incident": null,
@@ -13,9 +13,8 @@
       "until": "2026-12-17T02:35:16.754Z",
       "opened": true
     },
-    "check": 1798076143,
+    "check": 1798076722,
     "unconfirmed": [
-      1798055223,
       1798059304,
       1798061999,
       1798062400,
@@ -24,18 +23,19 @@
       1798066960,
       1798068857,
       1798070078,
-      1798074058
+      1798074058,
+      1798076722
     ]
   },
   "signin": {
     "down": 0,
-    "up": 4075,
+    "up": 4076,
     "component": "operational",
     "incident": null,
     "lastResolved": {
       "id": "v5cz83dn3m5h",
       "at": "2026-11-19T03:48:05.826Z"
     },
-    "check": 1798076143
+    "check": 1798076722
   }
 }
