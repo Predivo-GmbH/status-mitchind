@@ -4,7 +4,7 @@
     "url": "https://mitchind.ch/",
     "icon": "https://mitchind.ch/favicon-32.png",
     "slug": "website",
-    "status": "up",
+    "status": "down",
     "uptime": "99.43%",
     "uptimeDay": "95.17%",
     "uptimeWeek": "95.48%",
@@ -12,7 +12,7 @@
     "uptimeYear": "99.43%",
     "time": 942,
     "timeDay": 867,
-    "timeWeek": 930,
+    "timeWeek": 932,
     "timeMonth": 944,
     "timeYear": 942,
     "dailyMinutesDown": {
