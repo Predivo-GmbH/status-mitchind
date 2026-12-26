@@ -1,7 +1,7 @@
 {
   "website": {
     "down": 0,
-    "up": 18,
+    "up": 19,
     "component": "operational",
     "incident": null,
     "lastResolved": {
@@ -13,7 +13,7 @@
       "until": "2026-12-17T02:35:16.754Z",
       "opened": true
     },
-    "check": 1798312264,
+    "check": 1798312649,
     "unconfirmed": [
       1798264199,
       1798273150,
@@ -29,13 +29,13 @@
   },
   "signin": {
     "down": 0,
-    "up": 4576,
+    "up": 4577,
     "component": "operational",
     "incident": null,
     "lastResolved": {
       "id": "v5cz83dn3m5h",
       "at": "2026-11-19T03:48:05.826Z"
     },
-    "check": 1798312264
+    "check": 1798312649
   }
 }
