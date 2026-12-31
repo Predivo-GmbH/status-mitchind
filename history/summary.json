@@ -4,16 +4,16 @@
     "url": "https://mitchind.ch/",
     "icon": "https://mitchind.ch/favicon-32.png",
     "slug": "website",
-    "status": "down",
+    "status": "up",
     "uptime": "99.56%",
-    "uptimeDay": "96.12%",
-    "uptimeWeek": "96.15%",
+    "uptimeDay": "96.02%",
+    "uptimeWeek": "96.14%",
     "uptimeMonth": "99.11%",
     "uptimeYear": "99.56%",
     "time": 941,
     "timeDay": 876,
-    "timeWeek": 935,
-    "timeMonth": 942,
+    "timeWeek": 934,
+    "timeMonth": 941,
     "timeYear": 941,
     "dailyMinutesDown": {
       "2026-12-26": 25,
@@ -21,7 +21,7 @@
       "2026-12-28": 96,
       "2026-12-29": 85,
       "2026-12-30": 65,
-      "2026-12-31": 23
+      "2026-12-31": 25
     }
   },
   {
